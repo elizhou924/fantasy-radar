@@ -176,6 +176,8 @@ h3{font-size:13px;font-weight:700;margin:14px 0 8px;color:var(--muted);display:f
 .b-na{background:var(--surface-2);color:var(--muted);border:1px solid var(--line-2)}
 .b-hot{background:rgba(249,115,22,.16);color:#FDBA74;border:1px solid rgba(249,115,22,.45);padding:2px 5px}
 .b-cold{background:rgba(56,189,248,.12);color:#7DD3FC;border:1px solid rgba(56,189,248,.4);padding:2px 5px}
+.b-rd{background:var(--surface-2);color:var(--muted);border:1px solid var(--line-2);padding:2px 4px}
+.b-cc{background:none;border:0;padding:0 1px;font-size:11px}
 .b-buy{background:rgba(16,185,129,.16);color:#6EE7B7;border:1px solid rgba(16,185,129,.5);padding:2px 5px}
 .b-sell{background:rgba(239,68,68,.14);color:#FCA5A5;border:1px solid rgba(239,68,68,.45);padding:2px 5px}
 .b-il{background:none;color:#FF8A8A;border:1px solid rgba(239,68,68,.6);padding:2px 4px}
@@ -391,6 +393,8 @@ footer .keys{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center}
       <span><span class="badge b-il">IL</span> 放在傷兵位置</span>
       <span><span class="badge b-hot">▲ HOT</span> 近兩週變好</span>
       <span><span class="badge b-cold">▼ COLD</span> 近兩週變差</span>
+      <span><span class="badge b-cc">🔒</span> Yahoo can't cut</span>
+      <span><span class="badge b-rd">R3</span> 選秀第幾輪</span>
       <span><span class="badge b-buy">BUY</span> 數據比身價好</span>
       <span><span class="badge b-sell">SELL</span> 身價比數據好</span></div>
     <div>每場預估 = 上季與本季逐場數據依場數加權（本季最近兩週的比賽算兩倍），再乘上出賽率；▲ HOT / ▼ COLD = 最近兩週明顯比本季整體好或差（滑鼠移上去看細節）；BUY / SELL = 依這個聯盟的類別算出的數據排名，和 Yahoo 身價排名（季前＋本季）差很多，交易時適合買進或賣出；本週傷兵（O、IL）不計入。本週勝率用剩餘賽程逐日排先發計算；交易和長期補強看整季，用「對聯盟每一隊的對戰勝率」衡量。頭像來自 NBA 官方，比分來自 ESPN，陣容與傷病來自 Yahoo。</div>
@@ -545,18 +549,20 @@ function evalAdd(L, A, add, drop) {
 }
 const pp = x => (x >= 0 ? '+' : '−') + Math.abs(x * 100).toFixed(1);
 // ---- 交易價值：用「大家心中的身價」判斷對方會不會接受，不是用我們自己的數據模型
-// 身價排名 = 65% Yahoo 季前排名 + 35% 本季實際排名；排名越前面身價越高（指數遞減，明星特別值錢）
+// 身價排名 = 35% 這個聯盟的選秀順位 + 35% Yahoo 季前排名 + 30% 本季實際排名（沒被選的人，選秀那一項用季前排名代替）
+// 排名越前面身價越高（指數遞減，明星特別值錢）；Yahoo can't cut 名單上的人再加價 15%
 // 多人包：第二好的人只算 7 成、第三好的人 5 成，湊數的人幾乎不加分（對方還得丟人騰位置）
 function mktRank(L, n) {
   const r = (L.ranks || {})[n], N = Object.keys(L.ranks || {}).length || 200;
   if (!r) return N + 20;
-  return .65 * (r[0] || N + 20) + .35 * (r[1] || N + 20);
+  const or = r[0] || N + 20, ar = r[1] || N + 20, dr = (L.draft || {})[n];
+  return .35 * (dr ? dr[1] : or) + .35 * or + .3 * ar;
 }
 function mktVal(L, n) {
   if (L.ranks && Object.keys(L.ranks).length) {
     // 扣掉「先發邊緣」的身價：排名在全聯盟先發格數之後的人，跟自由球員差不多，拿來交易不加分
-    const curve = r => 100 * Math.exp(-(r - 1) / 40), edge = Object.keys(L.rosters).length * L.slots;
-    return Math.max(0, curve(mktRank(L, n)) - curve(edge)) * riskInfo(L, n).f;
+    const curve = r => 100 * Math.exp(-(r - 1) / 50), edge = Object.keys(L.rosters).length * L.slots;
+    return Math.max(0, curve(mktRank(L, n)) - curve(edge)) * riskInfo(L, n).f * (isCC(L, n) ? 1.15 : 1);
   }
   const p = M(L).pl[n];   // 沒有 Yahoo 排名時退回用數據價值
   return p ? Math.max(0, p.val - 20) * 3 * riskInfo(L, n).f : 0;
@@ -572,7 +578,7 @@ function riskInfo(L, n) {
   return { f, tags };
 }
 function riskChips(L, n) {
-  return bsBadge(L, n) + riskInfo(L, n).tags.map(([t, tip]) => `<span class="chip c-warn" title="${esc(tip)}">${t}</span>`).join('');
+  return draftBadge(L, n) + bsBadge(L, n) + riskInfo(L, n).tags.map(([t, tip]) => `<span class="chip c-warn" title="${esc(tip)}">${t}</span>`).join('');
 }
 // ---- BUY / SELL：數據排名（依這個聯盟的類別）和 Yahoo 身價排名差很多的人
 function statRanks(L) {
@@ -685,6 +691,20 @@ function poDelta(L, cvs1, changed) {
   const a = poOdds(L, M(L).cv, changed), b = a && poOdds(L, cvs1, changed), off = playoffSim(L);
   return a ? Object.fromEntries(changed.map(t => { const p0 = off.teams[t].p; return [t, [p0, Math.max(0, Math.min(1, p0 + b[t] - a[t]))]]; })) : null;
 }
+// Yahoo can't cut 名單：聯盟公認的核心球員
+function isCC(L, n) { if (!L._cc) L._cc = new Set(L.cantCut || []); return L._cc.has(n); }
+// 送出 can't cut 的一方，要嘛也拿到 can't cut，要嘛拿到的身價不能比送出的少
+function ccOK(L, give, get) {
+  const a = give.filter(n => isCC(L, n)).length, b = get.filter(n => isCC(L, n)).length;
+  if (a === b) return true;
+  const g = pkgVal(L, give), r = pkgVal(L, get);
+  return a > b ? r >= g : g >= r;
+}
+function draftBadge(L, n) {
+  const d = (L.draft || {})[n], cc = isCC(L, n);
+  return (cc ? '<span class="badge b-cc" title="Yahoo can\'t cut 名單">🔒</span>' : '') +
+    (d ? `<span class="badge b-rd" title="選秀第 ${d[0]} 輪（第 ${d[1]} 順位）">R${d[0]}</span>` : '');
+}
 const PKG_W = [1, .7, .5];
 function pkgVal(L, names) {
   return names.map(n => mktVal(L, n)).sort((a, b) => b - a).reduce((a, v, i) => a + v * (PKG_W[i] || .4), 0);
@@ -728,7 +748,7 @@ function findTrades(L, A) {
     for (const [ng, nr] of SHAPES) {
       for (const G of mySets[ng]) for (const R of thSets[nr]) {
         // 先用價值快速篩掉：對方拿到的要夠多，你也不要送太多
-        if (G.v < FAIR * R.v || R.v < FAIR * G.v) continue;
+        if (G.v < FAIR * R.v || R.v < FAIR * G.v || !ccOK(L, G.c, R.c)) continue;
         // 先只算你這邊（省一半時間），你沒變強就不用算對方
         const ra = swap(m, L.rosters[A], G.c, R.c, L).r;
         if (score(L, Object.assign({}, m.cv, { [A]: catVals(L, m, ra) }), A).tot - m.base[A].tot <= .02) continue;
@@ -1275,7 +1295,7 @@ function renderTrade(L, T) {
     : '<p class="empty">找不到類別剛好互補的隊伍。</p>';
   return `
   <section class="card">${ch('找交易對象', 'Trade finder', deadlineChip(L))}
-    <p class="sub">用全聯盟陣容算每一隊的強弱，跟你剛好相反的就是互補的對象（點隊名帶進交易分析器）。建議交易要同時符合：<b style="color:var(--ink)">雙方送出的球員身價相當</b>（依 Yahoo 季前和本季排名，傷病多、上場受限的人打折）、<b style="color:var(--ink)">你的勝率會提高</b>，而且<b style="color:var(--ink)">對方勝率提高或補到他最弱的類別</b>（一換一到三換二都試過），比較談得成</p>
+    <p class="sub">用全聯盟陣容算每一隊的強弱，跟你剛好相反的就是互補的對象（點隊名帶進交易分析器）。建議交易要同時符合：<b style="color:var(--ink)">雙方送出的球員身價相當</b>（依這個聯盟的選秀順位、Yahoo 季前和本季排名，can't cut 加價，傷病多、上場受限的人打折；送出 can't cut 的一方要拿到等值的人）、<b style="color:var(--ink)">你的勝率會提高</b>，而且<b style="color:var(--ink)">對方勝率提高或補到他最弱的類別</b>（一換一到三換二都試過），比較談得成</p>
     <h3>互補的隊伍</h3><div class="comps">${compHtml}</div>
     <h3>建議交易</h3><div id="found"><p class="empty">計算中…</p></div>
   </section>
@@ -1365,7 +1385,9 @@ function tradeResult(L, m) {
   const loser = others.find(t => E.res[t].fair.get && E.res[t].fair.ratio > 1 / FAIR);
   const refuse = others.find(t => E.res[t].dm < -.01 || (!up(E.res[t].dm) && !E.res[t].fix.length));
   const gapT = ts.find(t => E.res[t].gap1.length > E.res[t].gap0.length);
+  const ccT = others.find(t => !ccOK(L, E.res[t].out, E.res[t].inn));
   const verdict = gapT && gapT !== A && up(me.dm) ? [`對你有利，但${nm(gapT)}的位置會排不滿，可能不接受`, 'c-cy'] : !up(me.dm) ? (me.dm < -.005 ? ['你會變弱', 'c-loss'] : ['你沒有明顯變好', 'c-plain'])
+    : ccT ? [`對你有利，但${nm(ccT)}送出 can't cut 球員卻沒拿到等值的人，很難談成`, 'c-cy']
     : loser ? [`對你有利，但${nm(loser)}送出的身價高很多，很難談成`, 'c-cy']
     : refuse ? [`對你有利，但${nm(refuse)}沒什麼好處，可能不接受`, 'c-cy']
     : me.fair.get && me.fair.ratio > 1 / FAIR ? ['大家都變好，但你送出的身價高很多', 'c-cy']

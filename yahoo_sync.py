@@ -74,7 +74,8 @@ def players_in(node):
         out.append({"name": full, "team": meta.get("editorial_team_abbr"),
                     "status": status if isinstance(status, str) else "",
                     "pos": meta.get("display_position") or "",
-                    "slot": slot})
+                    "slot": slot, "key": meta.get("player_key"),
+                    "cant_cut": str(meta.get("is_undroppable", "0")) == "1"})
     return out
 
 
@@ -182,6 +183,7 @@ def sync(tok, key, my_team_key):
     r = Y.api(tok, f"league/{key}/teams/roster")
     names, teams, unavailable, questionable, nba_team, adds_used = {}, {}, [], [], {}, {}
     pinfo = {}      # 球員名 → [Yahoo 傷病狀態, 守備位置, 陣容位置]
+    key_name, cant_cut = {}, []
     for x in Y.walk(r):
         if "team" not in x or not isinstance(x["team"], list):
             continue
@@ -196,6 +198,9 @@ def sync(tok, key, my_team_key):
         ra = next((d["roster_adds"] for d in Y.walk(x["team"][0]) if "roster_adds" in d), None)
         adds_used[tname] = int(num(ra.get("value"))) if isinstance(ra, dict) else 0
         for p in roster:
+            key_name[p["key"]] = p["name"]
+            if p["cant_cut"]:
+                cant_cut.append(p["name"])
             nba_team[p["name"]] = p["team"]
             pinfo[p["name"]] = [p["status"], p["pos"], p["slot"] or ""]
             if p["status"] in OUT_STATUS or p["slot"] in IL_SLOTS:
@@ -262,6 +267,14 @@ def sync(tok, key, my_team_key):
                 if ps <= int(num(w.get("week"))) <= pe:
                     po_weeks.append([int(num(w["week"])), w["start"], w["end"]])
     ranks = market_ranks(tok, key)
+    # 這個聯盟的選秀順位：朋友之間談交易常拿「第幾輪選的」來比身價
+    draft = {}
+    for d in Y.walk(Y.api(tok, f"league/{key}/draftresults")):
+        if "draft_result" in d:
+            x = flat(d["draft_result"])
+            n = key_name.get(x.get("player_key"))
+            if n and x.get("round"):
+                draft[n] = [int(num(x["round"])), int(num(x["pick"]))]
     uses_po = str(settings.get("uses_playoff", "0")) == "1"
 
     cfg = {
@@ -292,6 +305,8 @@ def sync(tok, key, my_team_key):
         "future_weeks": future,
         "standings": stand,
         "market_ranks": ranks,
+        "draft": draft,
+        "cant_cut": sorted(set(cant_cut)),
         "positions": positions,
         "playoff_weeks": sorted(po_weeks),
         "trade_end": meta.get("trade_end_date") or settings.get("trade_end_date"),
