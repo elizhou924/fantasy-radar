@@ -10,6 +10,7 @@ import json
 import sys
 from collections import defaultdict
 from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -345,7 +346,7 @@ def main():
         leagues.append(league_shape(cfg, a, every_team(cfg, stats, idx, sched, logs_by_day)))
 
     if want_json or want_html:
-        payload = {"generated": datetime.now().isoformat(timespec="seconds"),
+        payload = {"generated": datetime.now(ZoneInfo("Asia/Taipei")).isoformat(timespec="seconds"),
                    "leagues": leagues}
         if want_json:
             path = HERE / "web_data.json"

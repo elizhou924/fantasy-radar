@@ -184,7 +184,7 @@ function choose(i, t, remember) {
 
 function render() {
   const L = DATA.leagues[li], T = L.teams[team], n = L.cats.length;
-  document.getElementById('stamp').textContent = '更新於 ' + (L.synced || DATA.generated).replace('T', ' ').slice(0, 16);
+  document.getElementById('stamp').textContent = '更新於 ' + (L.synced || DATA.generated).replace('T', ' ').slice(0, 16) + '（台灣時間）';
   document.getElementById('tabs').innerHTML = DATA.leagues.map((x, i) =>
     `<button class="tab" role="tab" data-i="${i}" aria-selected="${i === li}">${esc(x.name)}</button>`).join('');
   const names = Object.keys(L.teams).sort((a, b) => a.localeCompare(b, 'zh-Hant'));

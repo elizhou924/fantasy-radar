@@ -9,6 +9,7 @@
 import json
 import sys
 from datetime import datetime
+from zoneinfo import ZoneInfo
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -156,7 +157,7 @@ def sync(tok, key, my_team_key):
 
     cfg = {
         "_source": "yahoo",
-        "_synced": datetime.now().isoformat(timespec="seconds"),
+        "_synced": datetime.now(ZoneInfo("Asia/Taipei")).isoformat(timespec="seconds"),
         "_league_key": key,
         "name": meta.get("name"),
         "categories": cats,
