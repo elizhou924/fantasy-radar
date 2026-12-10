@@ -228,6 +228,26 @@ def load_stats():
             # 近況比較用：本季整體（每場同權重）vs 最近兩週
             recent = [r for r in rows if is_recent(r)]
             b.season_flat = PlayerStats(rows)
+            # 傷病史和上場時間：交易時判斷風險用（不往常態拉，看的就是過去真實的缺陣）
+            prior_rows_p = by_prior.get(pid, [])
+            tg = len(team_games.get(team[pid], ()))
+            b.gp0, b.tg = len(prior_rows_p), tg
+            shares = []
+            if prior_rows_p:
+                shares.append(min(len(prior_rows_p) / 82, 1.0))
+            if tg >= 5:
+                shares.append(min(len(rows) / tg, 1.0))
+            b.dur = sum(shares) / len(shares) if shares else 1.0
+            srt = sorted(rows, key=lambda r: r["GAME_DATE"])
+            last5, before = srt[-5:], srt[:-5]
+            base_min = []
+            if len(before) >= 5:
+                base_min.append(sum(r.get("MIN") or 0 for r in before) / len(before))
+            if len(prior_rows_p) >= 20:
+                base_min.append(sum(r.get("MIN") or 0 for r in prior_rows_p) / len(prior_rows_p))
+            bm = max(base_min) if base_min else 0
+            lm = sum(r.get("MIN") or 0 for r in last5) / len(last5) if len(last5) >= 3 else 0
+            b.minr = (lm / bm) if (bm >= 20 and lm) else 1.0
             b.recent = PlayerStats(recent)
             b.pid = pid
             b.name = name[pid]

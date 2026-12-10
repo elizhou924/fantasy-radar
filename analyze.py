@@ -562,7 +562,7 @@ def every_team(cfg, stats, idx, sched, logs_by_day):
 # 網頁上的交易分析、長期補強在瀏覽器裡即時算，需要每位球員的每場平均和變異數
 P_COUNT = ["PTS", "REB", "AST", "STL", "BLK", "TOV", "FG3M", "DD", "TD"]
 P_RATIO = ["FGM", "FGA", "FTM", "FTA", "FG3A"]
-P_COLS = ["avail", "out", "val", "gp"] + P_COUNT + P_RATIO + ["v" + k for k in P_COUNT]
+P_COLS = ["avail", "out", "val", "gp"] + P_COUNT + P_RATIO + ["v" + k for k in P_COUNT] + ["gp0", "tg", "dur", "minr"]
 
 
 def player_table(cfg, stats, idx):
@@ -578,6 +578,7 @@ def player_table(cfg, stats, idx):
         row = [round(b.avail, 3), 1 if n in out_set else 0, round(E.player_value(b, cats), 2), b.games]
         row += [round(b.mean.get(k, 0.0), 3) for k in P_COUNT + P_RATIO]
         row += [round(b.var.get(k, 0.0), 3) for k in P_COUNT]
+        row += [getattr(b, "gp0", 0), getattr(b, "tg", 0), round(getattr(b, "dur", 1.0), 2), round(getattr(b, "minr", 1.0), 2)]
         table[n] = [b.team_abbr] + row
     return table
 
