@@ -614,6 +614,8 @@ function likely(ps) {
   let k = 0; d.forEach((x, i) => { if (x > d[k]) k = i; });
   return [k, d[k]];
 }
+// 平均比分（小數）：例如 6.6–3.4
+function avgTxt(e, n) { return `${e.toFixed(1)}–${(n - e).toFixed(1)}`; }
 function scoreTxt(ps, n) { const [k] = likely(ps); return `${k}–${n - k}`; }
 function info(L, name) { return L.pinfo[name] || ['', '', '', 0, 0]; }
 function trendBadge(t) {
@@ -816,14 +818,14 @@ function renderFuture(L, T, W) {
   }).join('');
   const overview = W.matchups.map(m => {
     const sel = (m.a === team || m.b === team) ? ' sel' : '';
-    return `<div class="mrow${sel}"><span class="t">${teamBtn(m.a)}</span><span class="mid"><b title="期望 ${m.expA.toFixed(1)}–${(n - m.expA).toFixed(1)}">${scoreTxt(m.pA, n)}</b>${wtlBar(m.wtlA)}</span><span class="t b">${teamBtn(m.b)}</span></div>`;
+    return `<div class="mrow${sel}"><span class="t">${teamBtn(m.a)}</span><span class="mid"><b title="平均 ${avgTxt(m.expA, n)}">${scoreTxt(m.pA, n)}</b>${wtlBar(m.wtlA)}</span><span class="t b">${teamBtn(m.b)}</span></div>`;
   }).join('');
   const diff = f.gMine - f.gTheirs;
   return weekPicker(L, T) + `
   <section class="card hero">
     <div class="teams">
       <div class="side me"><span class="lbl">YOU 你的隊伍</span><b>${esc(T.myTeam)}</b></div>
-      <div class="proj"><span class="num big">${LK[0]}</span><span class="dash">–</span><span class="num big">${n - LK[0]}</span><span class="lbl">最可能比分 PROJ</span><span class="sub">期望 ${f.exp.toFixed(1)} 類 · 這個比分機率 ${Math.round(LK[1] * 100)}%</span></div>
+      <div class="proj"><span class="num big">${LK[0]}</span><span class="dash">–</span><span class="num big">${n - LK[0]}</span><span class="lbl">最可能比分 PROJ</span><span class="sub">平均 ${avgTxt(f.exp, n)} · 這個比分機率 ${Math.round(LK[1] * 100)}%</span></div>
       <div class="side opp"><span class="lbl">OPP 第 ${W.week} 週對手</span>${teamBtn(f.opp)}</div>
     </div>
     ${wtlBar(f.wtl)}
@@ -881,7 +883,7 @@ function renderWeek(L, T) {
 
   const overview = L.matchups.map(m => {
     const w = m.wtlA, sel = (m.a === team || m.b === team) ? ' sel' : '';
-    const mid = w ? `<b title="期望 ${m.expA.toFixed(1)}–${(n - m.expA).toFixed(1)}">${m.pA ? scoreTxt(m.pA, n) : m.expA.toFixed(1) + '–' + (n - m.expA).toFixed(1)}</b>${wtlBar(w)}` : '—';
+    const mid = w ? `<b title="平均 ${avgTxt(m.expA, n)}">${m.pA ? scoreTxt(m.pA, n) : m.expA.toFixed(1) + '–' + (n - m.expA).toFixed(1)}</b>${wtlBar(w)}` : '—';
     return `<div class="mrow${sel}"><span class="t">${teamBtn(m.a)}</span><span class="mid">${mid}</span><span class="t b">${teamBtn(m.b)}</span></div>`;
   }).join('');
 
@@ -889,7 +891,7 @@ function renderWeek(L, T) {
   <section class="card hero">
     <div class="teams">
       <div class="side me"><span class="lbl">YOU 你的隊伍</span><b>${esc(T.myTeam)}</b></div>
-      <div class="proj"><span class="num big">${LK[0]}</span><span class="dash">–</span><span class="num big">${n - LK[0]}</span><span class="lbl">最可能比分 PROJ</span><span class="sub">期望 ${T.expected.toFixed(1)} 類 · 這個比分機率 ${Math.round(LK[1] * 100)}%</span></div>
+      <div class="proj"><span class="num big">${LK[0]}</span><span class="dash">–</span><span class="num big">${n - LK[0]}</span><span class="lbl">最可能比分 PROJ</span><span class="sub">平均 ${avgTxt(T.expected, n)} · 這個比分機率 ${Math.round(LK[1] * 100)}%</span></div>
       <div class="side opp"><span class="lbl">OPP 本週對手</span>${teamBtn(T.opponent)}</div>
     </div>
     ${wtlBar(T.wtl)}
@@ -939,7 +941,7 @@ function renderPlan(L, T) {
         </div>
         <div class="score"><b class="pos">+${s.gain.toFixed(2)}</b><span>多贏類別</span></div></div>`).join('') +
       `<div class="kpis k2">
-        <div class="kpi"><span>照計畫換人後</span><b>${scoreTxt(Object.values(P.cats), n)}</b><i>原本 ${scoreTxt(T.matchup.map(x => x.p), n)}・期望 ${T.expected.toFixed(1)} → ${P.total.toFixed(1)} 類</i></div>
+        <div class="kpi"><span>照計畫換人後</span><b>${scoreTxt(Object.values(P.cats), n)}</b><i>原本 ${scoreTxt(T.matchup.map(x => x.p), n)}・平均 ${avgTxt(T.expected, n)} → ${avgTxt(P.total, n)}</i></div>
         <div class="kpi"><span>贏下過半</span><b class="pos">${Math.round(P.wtl[0] * 100)}%</b><i>原本 ${Math.round(T.wtl[0] * 100)}%</i></div>
       </div>`;
   } else {
