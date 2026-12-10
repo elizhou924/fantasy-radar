@@ -590,7 +590,7 @@ const store = {
   get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
   set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} },
 };
-const VIEWS = [['week', '本週對戰', 'Matchup'], ['plan', '換人規劃', 'Moves'], ['trade', '交易', 'Trade'], ['league', '聯盟', 'League']];
+const VIEWS = [['week', '本週對戰', 'Matchup'], ['plan', '換人規劃', 'Moves'], ['league', '聯盟', 'League'], ['trade', '交易', 'Trade']];
 const CY = '#38BDF8', OR = '#F97316';
 let li = 0, team = null, view = 'week', ltSel = null, gamesOpen = false, wk = 0;  // wk：0＝本週，其他＝之後的第幾週
 
