@@ -22,6 +22,10 @@ CURRENT_SEASON = "2026-27"
 # 10 代表打滿 10 場時近期和往年各半
 SHRINK = 10
 
+# 近況：最近 RECENT_DAYS 天的本季比賽，每場算 RECENT_WEIGHT 場的份量
+RECENT_DAYS = 14
+RECENT_WEIGHT = 2.0
+
 # ---------------------------------------------------------------- 類別定義
 # kind: count 累計 / ratio 比率 / thresh 門檻
 # low=True 代表越少越好
@@ -103,12 +107,15 @@ class NameIndex:
 class PlayerStats:
     """一位球員在某一季的逐場數據，算出每項的平均和變異數。"""
 
-    def __init__(self, rows):
+    def __init__(self, rows, weights=None):
+        """weights：每場的份量（例如最近兩週算兩倍）；不給就每場一樣。"""
         self.games = len(rows)
         self.mean = {}
         self.var = {}
         if not rows:
             return
+        ws = list(weights) if weights else [1.0] * len(rows)
+        W = sum(ws)
         vals = defaultdict(list)
         for r in rows:
             reb, ast, pts = r.get("REB") or 0, r.get("AST") or 0, r.get("PTS") or 0
@@ -119,11 +126,12 @@ class PlayerStats:
             for k in ("PTS", "REB", "AST", "STL", "BLK", "TOV", "FG3M",
                       "FGM", "FGA", "FTM", "FTA", "FG3A", "MIN"):
                 vals[k].append(float(r.get(k) or 0))
+        n = len(rows)
         for k, xs in vals.items():
-            m = sum(xs) / len(xs)
+            m = sum(w * x for w, x in zip(ws, xs)) / W
             self.mean[k] = m
-            # 樣本變異數；只有一場時退回用平均當變異數（卜瓦松近似）
-            self.var[k] = (sum((x - m) ** 2 for x in xs) / (len(xs) - 1)) if len(xs) > 1 else max(m, 0.5)
+            # 加權樣本變異數；只有一場時退回用平均當變異數（卜瓦松近似）
+            self.var[k] = (sum(w * (x - m) ** 2 for w, x in zip(ws, xs)) / W * n / (n - 1)) if n > 1 else max(m, 0.5)
 
 
 class Blended:
@@ -194,11 +202,25 @@ def load_stats():
     for r in cur_rows:
         team_games[r["TEAM_ABBREVIATION"]].add(r["GAME_ID"])
 
+    # 最近兩週的比賽加重：以資料裡最新的比賽日往回算
+    last_day = max((r["GAME_DATE"] for r in cur_rows), default=None)
+    cutoff = ((date.fromisoformat(last_day[:10]) - timedelta(days=RECENT_DAYS - 1)).isoformat()
+              if last_day else None)
+
+    def is_recent(r):
+        return bool(cutoff) and r["GAME_DATE"][:10] >= cutoff
+
     blended = {}
     for pid in set(by_prior) | set(by_cur):
-        b = Blended(PlayerStats(by_prior.get(pid, [])), PlayerStats(by_cur.get(pid, [])),
+        rows = by_cur.get(pid, [])
+        ws = [RECENT_WEIGHT if is_recent(r) else 1.0 for r in rows]
+        b = Blended(PlayerStats(by_prior.get(pid, [])), PlayerStats(rows, ws),
                     cur_team_games=len(team_games.get(team[pid], ())))
         if b.ok:
+            # 近況比較用：本季整體（每場同權重）vs 最近兩週
+            recent = [r for r in rows if is_recent(r)]
+            b.season_flat = PlayerStats(rows)
+            b.recent = PlayerStats(recent)
             b.pid = pid
             b.name = name[pid]
             b.team_abbr = team[pid]

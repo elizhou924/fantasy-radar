@@ -528,14 +528,66 @@ def player_table(cfg, stats, idx):
     return table
 
 
-def player_info(cfg, idx, ptable):
-    """網頁顯示用：頭像 ID（NBA 官方 ID 或 espn:xxx）、Yahoo 傷病狀態、守備位置、是否在傷兵位置。"""
+TREND_MIN_RECENT = 3     # 最近兩週至少打幾場才判斷近況
+TREND_MIN_SEASON = 6     # 本季至少打幾場
+TREND_CUT = 0.30         # 近況分數超過這個值才標「手感熱 / 手感冷」
+
+
+def trend_scores(cfg, stats, idx, names):
+    """近況分數：最近兩週 vs 本季整體，在聯盟各類別上平均差了幾個標準差（正＝變好）。
+    比率類別用「命中數 - 聯盟命中率 × 出手數」當貢獻，出手多又準才算數。"""
+    cats = [c for c in cfg["categories"] if c in E.CATEGORIES]
+    bs = {}
+    for n in names:
+        p, _ = idx.find(n)
+        b = stats.get(p["id"]) if p else None
+        if b and getattr(b, "season_flat", None) and b.season_flat.games:
+            bs[n] = b
+    if not bs:
+        return {}
+    lg = {}
+    for c in cats:
+        C = E.CATEGORIES[c]
+        if C["kind"] == "ratio":
+            mk = sum(b.season_flat.mean.get(C["made"], 0) for b in bs.values())
+            at = sum(b.season_flat.mean.get(C["att"], 0) for b in bs.values())
+            lg[c] = mk / at if at else 0
+
+    def contrib(ps, c):
+        C = E.CATEGORIES[c]
+        if C["kind"] == "ratio":
+            return ps.mean.get(C["made"], 0) - lg[c] * ps.mean.get(C["att"], 0)
+        v = ps.mean.get(C["stat"], 0)
+        return -v if C.get("low") else v
+
+    sd = {}
+    for c in cats:
+        xs = [contrib(b.season_flat, c) for b in bs.values()]
+        m = sum(xs) / len(xs)
+        sd[c] = max((sum((x - m) ** 2 for x in xs) / len(xs)) ** 0.5, 1e-6)
+    out = {}
+    for n, b in bs.items():
+        r = b.recent
+        if r.games < TREND_MIN_RECENT or b.season_flat.games < TREND_MIN_SEASON:
+            continue
+        score = sum((contrib(r, c) - contrib(b.season_flat, c)) / sd[c] for c in cats) / len(cats)
+        dmin = r.mean.get("MIN", 0) - b.season_flat.mean.get("MIN", 0)
+        out[n] = (round(score, 2), round(dmin, 1), r.games)
+    return out
+
+
+def player_info(cfg, idx, ptable, stats=None):
+    """網頁顯示用：頭像 ID（NBA 官方 ID 或 espn:xxx）、Yahoo 傷病狀態、守備位置、是否在傷兵位置、
+    近況 [分數, 上場時間增減, 最近兩週場數]（沒資料就是 0）。"""
     info = cfg.get("player_info", {})
+    trends = trend_scores(cfg, stats, idx, ptable) if stats else {}
     out = {}
     for n in ptable:
         p, _ = idx.find(n)
         st, pos, slot = (info.get(n) or ["", "", ""])
-        out[n] = [str(p["id"]) if p else "", st or "", pos or "", 1 if slot in ("IL", "IL+") else 0]
+        t = trends.get(n)
+        tr = list(t) if t and abs(t[0]) >= TREND_CUT else 0
+        out[n] = [str(p["id"]) if p else "", st or "", pos or "", 1 if slot in ("IL", "IL+") else 0, tr]
     return out
 
 
@@ -558,7 +610,7 @@ def league_shape(cfg, mine, teams, stats=None, idx=None):
                      for m in pairs],
         "teams": {name: web_shape(a) for name, a in teams.items()},
         "rosters": cfg["teams"], "freeAgents": [n for n in (cfg.get("free_agents") or []) if n in ptable],
-        "pcols": P_COLS, "players": ptable, "pinfo": player_info(cfg, idx, ptable),
+        "pcols": P_COLS, "players": ptable, "pinfo": player_info(cfg, idx, ptable, stats),
     }
 
 

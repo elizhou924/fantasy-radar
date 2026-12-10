@@ -160,6 +160,8 @@ h3{font-size:13px;font-weight:700;margin:14px 0 8px;color:var(--muted);display:f
 .b-warn{background:rgba(245,158,11,.18);color:#FCD34D}
 .b-ok{background:rgba(16,185,129,.18);color:#6EE7B7}
 .b-na{background:var(--surface-2);color:var(--muted);border:1px solid var(--line-2)}
+.b-hot{background:rgba(249,115,22,.16);color:#FDBA74;border:1px solid rgba(249,115,22,.45);padding:2px 5px}
+.b-cold{background:rgba(56,189,248,.12);color:#7DD3FC;border:1px solid rgba(56,189,248,.4);padding:2px 5px}
 .b-il{background:none;color:#FF8A8A;border:1px solid rgba(239,68,68,.6);padding:2px 4px}
 
 /* ---------- 清單列 */
@@ -332,8 +334,10 @@ footer .keys{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center}
       <span><span class="badge b-warn2">D</span> 可能缺陣 Doubtful</span>
       <span><span class="badge b-warn">Q</span> 出賽存疑 Questionable</span>
       <span><span class="badge b-ok">P</span> 可能出賽 Probable</span>
-      <span><span class="badge b-il">IL</span> 放在傷兵位置</span></div>
-    <div>每場預估 = 上季與本季逐場數據依場數加權，再乘上出賽率；本週傷兵（O、IL）不計入。本週勝率用剩餘賽程逐日排先發計算；交易和長期補強看整季，用「對聯盟每一隊的對戰勝率」衡量。頭像來自 NBA 官方，比分來自 ESPN，陣容與傷病來自 Yahoo。</div>
+      <span><span class="badge b-il">IL</span> 放在傷兵位置</span>
+      <span><span class="badge b-hot">▲ 手感熱</span> 近兩週變好</span>
+      <span><span class="badge b-cold">▼ 手感冷</span> 近兩週變差</span></div>
+    <div>每場預估 = 上季與本季逐場數據依場數加權（本季最近兩週的比賽算兩倍），再乘上出賽率；▲ 手感熱 / ▼ 手感冷 = 最近兩週明顯比本季整體好或差（滑鼠移上去看細節）；本週傷兵（O、IL）不計入。本週勝率用剩餘賽程逐日排先發計算；交易和長期補強看整季，用「對聯盟每一隊的對戰勝率」衡量。頭像來自 NBA 官方，比分來自 ESPN，陣容與傷病來自 Yahoo。</div>
   </footer>
 </div>
 <div class="toast" id="toast" role="status" hidden><span>有新資料了</span><button id="reload">立即更新</button></div>
@@ -587,7 +591,13 @@ function initials(n) {
   const p = String(n).replace(/[^A-Za-z .'-]/g, '').split(/\s+/).filter(Boolean);
   return ((p[0] || '?')[0] + ((p[1] || '')[0] || '')).toUpperCase();
 }
-function info(L, name) { return L.pinfo[name] || ['', '', '', 0]; }
+function info(L, name) { return L.pinfo[name] || ['', '', '', 0, 0]; }
+function trendBadge(t) {
+  if (!t) return '';
+  const [sc, dmin, g] = t, up = sc > 0;
+  const tip = `最近兩週 ${g} 場，比本季整體${up ? '好' : '差'}（平均每類 ${up ? '+' : ''}${sc.toFixed(2)} 個標準差；上場時間 ${dmin >= 0 ? '+' : ''}${dmin.toFixed(1)} 分鐘）`;
+  return `<span class="badge ${up ? 'b-hot' : 'b-cold'}" title="${tip}">${up ? '▲ 手感熱' : '▼ 手感冷'}</span>`;
+}
 function face(L, name, size) {
   const src = headshot(info(L, name)[0]);
   return `<span class="face" style="--s:${size || 38}px"><i>${initials(name)}</i>${src
@@ -595,7 +605,7 @@ function face(L, name, size) {
 }
 function pl(L, name, sub, size) {
   const f = info(L, name), nba = (L.players[name] || [])[0] || '';
-  return `<div class="pl">${face(L, name, size)}<div class="pt"><div class="pn"><span class="nm">${esc(name)}</span>${badge(f[1], f[3])}</div>` +
+  return `<div class="pl">${face(L, name, size)}<div class="pt"><div class="pn"><span class="nm">${esc(name)}</span>${badge(f[1], f[3])}${trendBadge(f[4])}</div>` +
     `<div class="ps">${[nba, f[2], sub].filter(Boolean).map(esc).join(' · ')}</div></div></div>`;
 }
 function hurt(L, name) { const f = info(L, name); return f[3] || ['O', 'INJ', 'SUSP', 'NA'].includes(f[1]); }
