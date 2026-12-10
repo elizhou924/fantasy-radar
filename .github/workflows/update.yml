@@ -1,10 +1,11 @@
-# 每 30 分鐘：從 Yahoo 同步聯盟 → 從 ESPN 抓最新逐場數據 → 重算每一隊 → 更新網頁
+# 每 10 分鐘：從 Yahoo 同步聯盟 → 從 ESPN 抓最新逐場數據 → 重算每一隊 → 更新網頁
 # GitHub 的排程不保證準時，忙的時候可能晚幾分鐘到十幾分鐘。
+# 整點和半點是 GitHub 最塞的時候，所以錯開在每小時的 3、13、23…分。
 name: update
 
 on:
   schedule:
-    - cron: "*/30 * * * *"
+    - cron: "3-59/10 * * * *"
   workflow_dispatch:        # Actions 頁面可以手動按「Run workflow」立刻更新
 
 permissions:
