@@ -176,6 +176,8 @@ h3{font-size:13px;font-weight:700;margin:14px 0 8px;color:var(--muted);display:f
 .b-na{background:var(--surface-2);color:var(--muted);border:1px solid var(--line-2)}
 .b-hot{background:rgba(249,115,22,.16);color:#FDBA74;border:1px solid rgba(249,115,22,.45);padding:2px 5px}
 .b-cold{background:rgba(56,189,248,.12);color:#7DD3FC;border:1px solid rgba(56,189,248,.4);padding:2px 5px}
+.b-buy{background:rgba(16,185,129,.16);color:#6EE7B7;border:1px solid rgba(16,185,129,.5);padding:2px 5px}
+.b-sell{background:rgba(239,68,68,.14);color:#FCA5A5;border:1px solid rgba(239,68,68,.45);padding:2px 5px}
 .b-il{background:none;color:#FF8A8A;border:1px solid rgba(239,68,68,.6);padding:2px 4px}
 
 /* ---------- 清單列 */
@@ -388,8 +390,10 @@ footer .keys{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center}
       <span><span class="badge b-ok">P</span> 可能出賽 Probable</span>
       <span><span class="badge b-il">IL</span> 放在傷兵位置</span>
       <span><span class="badge b-hot">▲ HOT</span> 近兩週變好</span>
-      <span><span class="badge b-cold">▼ COLD</span> 近兩週變差</span></div>
-    <div>每場預估 = 上季與本季逐場數據依場數加權（本季最近兩週的比賽算兩倍），再乘上出賽率；▲ HOT / ▼ COLD = 最近兩週明顯比本季整體好或差（滑鼠移上去看細節）；本週傷兵（O、IL）不計入。本週勝率用剩餘賽程逐日排先發計算；交易和長期補強看整季，用「對聯盟每一隊的對戰勝率」衡量。頭像來自 NBA 官方，比分來自 ESPN，陣容與傷病來自 Yahoo。</div>
+      <span><span class="badge b-cold">▼ COLD</span> 近兩週變差</span>
+      <span><span class="badge b-buy">BUY</span> 數據比身價好</span>
+      <span><span class="badge b-sell">SELL</span> 身價比數據好</span></div>
+    <div>每場預估 = 上季與本季逐場數據依場數加權（本季最近兩週的比賽算兩倍），再乘上出賽率；▲ HOT / ▼ COLD = 最近兩週明顯比本季整體好或差（滑鼠移上去看細節）；BUY / SELL = 依這個聯盟的類別算出的數據排名，和 Yahoo 身價排名（季前＋本季）差很多，交易時適合買進或賣出；本週傷兵（O、IL）不計入。本週勝率用剩餘賽程逐日排先發計算；交易和長期補強看整季，用「對聯盟每一隊的對戰勝率」衡量。頭像來自 NBA 官方，比分來自 ESPN，陣容與傷病來自 Yahoo。</div>
   </footer>
 </div>
 <div class="toast" id="toast" role="status" hidden><span>有新資料了</span><button id="reload">立即更新</button></div>
@@ -568,7 +572,118 @@ function riskInfo(L, n) {
   return { f, tags };
 }
 function riskChips(L, n) {
-  return riskInfo(L, n).tags.map(([t, tip]) => `<span class="chip c-warn" title="${esc(tip)}">${t}</span>`).join('');
+  return bsBadge(L, n) + riskInfo(L, n).tags.map(([t, tip]) => `<span class="chip c-warn" title="${esc(tip)}">${t}</span>`).join('');
+}
+// ---- BUY / SELL：數據排名（依這個聯盟的類別）和 Yahoo 身價排名差很多的人
+function statRanks(L) {
+  const m = M(L);
+  if (m.sr) return m.sr;
+  const rost = Object.values(L.rosters).flat().filter(n => m.pl[n]), z = {};
+  rost.forEach(n => { z[n] = 0; });
+  for (const c of L.cats) {
+    const k = CAT[c]; if (!k) continue;
+    let f;
+    if (k[0] === 'c') f = n => m.pl[n][k[1]] * (L.low.includes(c) ? -1 : 1);
+    else {
+      const M_ = rost.reduce((a, n) => a + m.pl[n][k[1]], 0), A_ = rost.reduce((a, n) => a + m.pl[n][k[2]], 0), lg = A_ ? M_ / A_ : 0;
+      f = n => m.pl[n][k[1]] - lg * m.pl[n][k[2]];
+    }
+    const xs = rost.map(f), mu = xs.reduce((a, b) => a + b, 0) / xs.length;
+    const sd = Math.sqrt(xs.reduce((a, b) => a + (b - mu) ** 2, 0) / xs.length) || 1;
+    rost.forEach((n, i) => { z[n] += (xs[i] - mu) / sd; });
+  }
+  const order = rost.slice().sort((a, b) => z[b] - z[a]), r = {};
+  order.forEach((n, i) => { r[n] = i + 1; });
+  return (m.sr = r);
+}
+function buySell(L, n) {
+  if (!L.ranks || !Object.keys(L.ranks).length || hurt(L, n)) return null;
+  const sr = statRanks(L)[n], mr = mktRank(L, n), edge = Object.keys(L.rosters).length * L.slots;
+  if (!sr) return null;
+  if (sr <= edge && sr <= .6 * mr && mr - sr >= 25) return ['BUY', sr, mr];
+  if (mr <= edge && mr <= .6 * sr && sr - mr >= 25) return ['SELL', sr, mr];
+  return null;
+}
+function bsBadge(L, n) {
+  const b = buySell(L, n);
+  if (!b) return '';
+  const tip = `數據排第 ${b[1]}、身價排第 ${Math.round(b[2])}（Yahoo 季前＋本季排名）：${b[0] === 'BUY' ? '實際比身價好，適合買進' : '身價比實際好，適合賣出'}`;
+  return `<span class="badge ${b[0] === 'BUY' ? 'b-buy' : 'b-sell'}" title="${tip}">${b[0]}</span>`;
+}
+// ---- 季後賽週出賽：每天有比賽的球員最多排滿先發格，加總季後賽幾週
+function poGames(L, roster) {
+  const S = DATA.nbaSched || {}, W = L.poWeeks || [];
+  if (!W.length) return null;
+  const teamOf = n => (L.players[n] || [])[0];
+  let tot = 0;
+  for (const [, a, b] of W) for (let d = a; d <= b; d = addDay(d, 1)) {
+    const k = roster.filter(n => L.players[n] && (S[teamOf(n)] || []).includes(d)).length;   // 季後賽還很遠，現在的傷兵先當作會回來
+    tot += Math.min(k, L.slots);
+  }
+  return tot;
+}
+function addDay(d, k) { const x = new Date(d + 'T12:00:00Z'); x.setUTCDate(x.getUTCDate() + k); return x.toISOString().slice(0, 10); }
+function playerPoGames(L, n) {
+  const S = DATA.nbaSched || {}, W = L.poWeeks || [], t = (L.players[n] || [])[0];
+  if (!W.length || !t) return null;
+  return (S[t] || []).filter(d => W.some(([, a, b]) => d >= a && d <= b)).length;
+}
+// ---- 守備位置：交易後還排不排得滿每個位置（Util 誰都能放，不用檢查）
+const POS_OK = { G: ['PG', 'SG'], F: ['SF', 'PF'] };
+function posGaps(L, roster) {
+  const need = [];
+  for (const [p, c] of L.positions || []) if (p !== 'Util') for (let i = 0; i < c; i++) need.push(p);
+  if (!need.length) return [];
+  const ps = roster.filter(n => L.players[n] && !hurt(L, n)).map(n => (info(L, n)[2] || '').split(','));
+  const can = (pos, p) => (POS_OK[p] || [p]).some(x => pos.includes(x));
+  const owner = new Array(ps.length).fill(-1);
+  const tryS = (si, seen) => {
+    for (let j = 0; j < ps.length; j++) {
+      if (seen[j] || !can(ps[j], need[si])) continue;
+      seen[j] = 1;
+      if (owner[j] < 0 || tryS(owner[j], seen)) { owner[j] = si; return true; }
+    }
+    return false;
+  };
+  const gaps = [];
+  need.forEach((p, si) => { if (!tryS(si, [])) gaps.push(p); });
+  return gaps;
+}
+// ---- 交易截止日
+function deadlineChip(L) {
+  if (!L.tradeEnd) return '';
+  const today = (DATA.games || {}).today || new Date().toISOString().slice(0, 10);
+  const days = Math.round((new Date(L.tradeEnd) - new Date(today)) / 864e5);
+  if (days < 0) return '<span class="chip c-loss">交易已截止</span>';
+  return `<span class="chip ${days <= 14 ? 'c-loss' : 'c-plain'}" title="Yahoo 交易截止日 ${L.tradeEnd}">交易截止 ${md(L.tradeEnd)}・剩 <b>${days}</b> 天</span>`;
+}
+// ---- 交易對季後賽機率的影響：有換人的隊伍，之後每週對戰改用交易後的陣容算
+function poOdds(L, cvs, changed) {
+  const base = playoffSim(L);
+  if (!base) return null;
+  const ST = L.standings, teams = Object.keys(base.teams), ix = Object.fromEntries(teams.map((t, i) => [t, i]));
+  const T = teams.length, n = L.cats.length, P = L.playoffTeams;
+  const weeks = [];
+  if (!L.playoffStart || (L.currentWeek || 0) < L.playoffStart) weeks.push(L.matchups.filter(m => m.pA));
+  for (const W of L.futureWeeks || []) weeks.push(W.matchups.map(m => (changed.includes(m.a) || changed.includes(m.b))
+    ? { a: m.a, b: m.b, pA: L.cats.map(c => pWin(L, c, cvs[m.a][c], cvs[m.b][c])) } : m));
+  const NS = 1500, r = rng(7), made = new Array(T).fill(0), w = new Float64Array(T), l = new Float64Array(T);
+  for (let s = 0; s < NS; s++) {
+    teams.forEach((t, i) => { w[i] = ST[t][0] + ST[t][2] / 2; l[i] = ST[t][1] + ST[t][2] / 2; });
+    for (const ms of weeks) for (const m of ms) {
+      const a = ix[m.a], b = ix[m.b]; if (a === undefined || b === undefined) continue;
+      let k = 0; for (const p of m.pA) if (r() < p) k++;
+      w[a] += k; l[a] += n - k; w[b] += n - k; l[b] += k;
+    }
+    teams.map((_, i) => [w[i] / (w[i] + l[i] || 1) + r() * 1e-9, i]).sort((x, y) => y[0] - x[0]).slice(0, P).forEach(([, i]) => made[i]++);
+  }
+  return Object.fromEntries(teams.map((t, i) => [t, made[i] / NS]));
+}
+// 交易前後的季後賽機率（兩邊都用同一套算法，差值才準）
+function poDelta(L, cvs1, changed) {
+  // 起點用「聯盟」頁的官方季後賽機率，再加上交易造成的變化，兩頁的數字才會對得上
+  const a = poOdds(L, M(L).cv, changed), b = a && poOdds(L, cvs1, changed), off = playoffSim(L);
+  return a ? Object.fromEntries(changed.map(t => { const p0 = off.teams[t].p; return [t, [p0, Math.max(0, Math.min(1, p0 + b[t] - a[t]))]]; })) : null;
 }
 const PKG_W = [1, .7, .5];
 function pkgVal(L, names) {
@@ -634,6 +749,8 @@ function findTrades(L, A) {
     // 你的勝率要變好；對方不能明顯變差，而且要嘛勝率變好、要嘛補到他最弱的類別
     if (e.dmA < .003 || e.dmB < -.01) continue;
     t.fixA = weakFix(L, m.cv, e.cvs, A); t.fixB = weakFix(L, m.cv, e.cvs, t.B);
+    // 交易後位置排不滿（例如沒有中鋒）的不推薦，雙方都一樣
+    if (posGaps(L, e.a.r).length > posGaps(L, L.rosters[A]).length || posGaps(L, e.b.r).length > posGaps(L, L.rosters[t.B]).length) continue;
     if (e.dmB < .003 && !t.fixB.length) continue;
     per[t.B] = (per[t.B] || 0) + 1; keys.forEach(k => { seen[k] = (seen[k] || 0) + 1; });
     picked.push(t);
@@ -1157,12 +1274,12 @@ function renderTrade(L, T) {
       <div class="row">你強、他們缺 ${c.give.map(x => `<span class="chip c-acc">${x}</span>`).join('')}</div></div>`).join('')
     : '<p class="empty">找不到類別剛好互補的隊伍。</p>';
   return `
-  <section class="card">${ch('找交易對象', 'Trade finder')}
+  <section class="card">${ch('找交易對象', 'Trade finder', deadlineChip(L))}
     <p class="sub">用全聯盟陣容算每一隊的強弱，跟你剛好相反的就是互補的對象（點隊名帶進交易分析器）。建議交易要同時符合：<b style="color:var(--ink)">雙方送出的球員身價相當</b>（依 Yahoo 季前和本季排名，傷病多、上場受限的人打折）、<b style="color:var(--ink)">你的勝率會提高</b>，而且<b style="color:var(--ink)">對方勝率提高或補到他最弱的類別</b>（一換一到三換二都試過），比較談得成</p>
     <h3>互補的隊伍</h3><div class="comps">${compHtml}</div>
     <h3>建議交易</h3><div id="found"><p class="empty">計算中…</p></div>
   </section>
-  <section class="card" id="analyzer">${ch('交易分析器', 'Trade analyzer')}
+  <section class="card" id="analyzer">${ch('交易分析器', 'Trade analyzer', deadlineChip(L))}
     <p class="sub">勾選要交換的球員，馬上算出各類別每週數字、聯盟排名、對戰勝率和雙方身價的變化。可以加第三隊做三方交易，每位球員再選要去哪一隊。拿到的人比送出的多，會自動丟掉陣容裡價值最低的人；人變少就假設撿最好的自由球員</p>
     <div class="tpick"><label for="partner">交易對象 PARTNER</label>
       <select id="partner">${teams.map(t => `<option value="${esc(t)}"${t === trade.partner ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select></div>
@@ -1201,7 +1318,11 @@ function evalMoves(L, moves) {
     const r = res[t];
     r.s = score(L, cvs, t); r.mw = matchWin(L, cvs, t); r.dm = r.mw - m.base[t].mw;
     r.fair = fairness(L, r.out, r.inn); r.fix = weakFix(L, m.cv, cvs, t);
+    r.g0 = poGames(L, L.rosters[t]); r.g1 = poGames(L, r.sw.r);
+    r.gap0 = posGaps(L, L.rosters[t]); r.gap1 = posGaps(L, r.sw.r);
   }
+  const po = poDelta(L, cvs, ts);
+  if (po) ts.forEach(t => { res[t].po = po[t]; });
   return { cvs, ts, res };
 }
 function pickList(L, m, names, from) {
@@ -1211,7 +1332,7 @@ function pickList(L, m, names, from) {
     const on = n in trade.pick;
     const dest = on && others.length > 1 ? `<select class="dest" data-dest="${esc(n)}" aria-label="${esc(n)} 要去哪一隊">${others.map(t => `<option value="${esc(t)}"${t === destOf(n, from) ? ' selected' : ''}>給 ${t === team ? '你' : esc(t)}</option>`).join('')}</select>` : '';
     return `<label class="pk"><input type="checkbox" data-pick="${esc(n)}"${on ? ' checked' : ''}>
-      <div>${pl(L, n, perGame(m.pl[n]), 32, riskChips(L, n))}${dest}</div></label>`;
+      <div>${pl(L, n, perGame(m.pl[n]) + (playerPoGames(L, n) != null ? `・季後 ${playerPoGames(L, n)} 場` : ''), 32, riskChips(L, n))}${dest}</div></label>`;
   }).join('')}</div>`;
 }
 function tradeResult(L, m) {
@@ -1233,13 +1354,18 @@ function tradeResult(L, m) {
   const kpi = t => {
     const r = E.res[t];
     return `<div class="kpi"><span>${nm(t)}${t === A ? '的' : ' '}對戰勝率</span><b class="${r.dm >= 0 ? 'pos' : 'neg'}">${pp(r.dm)}%</b>
-      <i>${Math.round(m.base[t].mw * 100)}% → ${Math.round(r.mw * 100)}%</i><i>${fairTxt(r.fair)}</i>${r.fix.length ? `<i>補弱項 ${r.fix.join('、')}</i>` : ''}</div>`;
+      <i>${Math.round(m.base[t].mw * 100)}% → ${Math.round(r.mw * 100)}%</i>
+      ${r.po ? `<i>季後賽機率 ${Math.round(r.po[0] * 100)}% → <b class="${r.po[1] >= r.po[0] ? 'pos' : 'neg'}">${Math.round(r.po[1] * 100)}%</b></i>` : ''}
+      ${r.g0 != null ? `<i>季後賽週出賽 ${r.g0} → <b class="${r.g1 >= r.g0 ? 'pos' : 'neg'}">${r.g1}</b> 場</i>` : ''}
+      <i>${fairTxt(r.fair)}</i>${r.fix.length ? `<i>補弱項 ${r.fix.join('、')}</i>` : ''}
+      ${r.gap1.length > r.gap0.length ? `<i class="neg">⚠ ${[...new Set(r.gap1)].join('、')} 位置會排不滿</i>` : ''}</div>`;
   };
   // 結論：你要變好；其他每隊要嘛勝率變好、要嘛補到弱項，而且送出的身價不能比拿到的高太多
   const up = x => x > .005, others = ts.filter(t => t !== A);
   const loser = others.find(t => E.res[t].fair.get && E.res[t].fair.ratio > 1 / FAIR);
   const refuse = others.find(t => E.res[t].dm < -.01 || (!up(E.res[t].dm) && !E.res[t].fix.length));
-  const verdict = !up(me.dm) ? (me.dm < -.005 ? ['你會變弱', 'c-loss'] : ['你沒有明顯變好', 'c-plain'])
+  const gapT = ts.find(t => E.res[t].gap1.length > E.res[t].gap0.length);
+  const verdict = gapT && gapT !== A && up(me.dm) ? [`對你有利，但${nm(gapT)}的位置會排不滿，可能不接受`, 'c-cy'] : !up(me.dm) ? (me.dm < -.005 ? ['你會變弱', 'c-loss'] : ['你沒有明顯變好', 'c-plain'])
     : loser ? [`對你有利，但${nm(loser)}送出的身價高很多，很難談成`, 'c-cy']
     : refuse ? [`對你有利，但${nm(refuse)}沒什麼好處，可能不接受`, 'c-cy']
     : me.fair.get && me.fair.ratio > 1 / FAIR ? ['大家都變好，但你送出的身價高很多', 'c-cy']
@@ -1273,11 +1399,16 @@ function fillFound(L) {
   box.innerHTML = list.length ? list.map((t, i) => {
     const e = withMW(L, evalTrade(L, team, t.B, t.give, t.get), team, t.B);
     const extra = (e.a.picked.length ? '　你可以多撿 ' + e.a.picked.map(esc).join('、') : '') + (e.a.dropped.length ? '　你要丟 ' + e.a.dropped.map(esc).join('、') : '');
+    if (t.po === undefined) t.po = poDelta(L, e.cvs, [team, t.B]);
+    const g0 = poGames(L, L.rosters[team]), g1 = poGames(L, e.a.r), pct0 = x => Math.round(x * 100);
+    const poLine = [t.po ? `季後賽機率 你 ${pct0(t.po[team][0])}→<b>${pct0(t.po[team][1])}%</b>・對方 ${pct0(t.po[t.B][0])}→<b>${pct0(t.po[t.B][1])}%</b>` : '',
+      g0 != null && g1 !== g0 ? `季後賽週出賽 <b class="${g1 > g0 ? 'pos' : 'neg'}">${g1 > g0 ? '+' : '−'}${Math.abs(g1 - g0)} 場</b>` : ''].filter(Boolean).join('　');
     return `<div class="trade-li"><span class="rk">${i + 1}</span>
       <div class="body">
         <div class="tside"><span>送出</span><div class="pls">${t.give.map(n => pl(L, n, '', 28, riskChips(L, n))).join('')}</div></div>
         <div class="tside"><span>換到</span><div class="pls">${t.get.map(n => pl(L, n, '', 28, riskChips(L, n))).join('')}</div></div>
         <div class="note">對象 <b>${esc(t.B)}</b>　${fairChip(t.fair)}${extra}</div>
+        ${poLine ? `<div class="note">${poLine}</div>` : ''}
         ${t.fixA.length || t.fixB.length ? `<div class="note">補弱項　${t.fixA.length ? `你 <b>${t.fixA.join('、')}</b>` : ''}${t.fixA.length && t.fixB.length ? '　' : ''}${t.fixB.length ? `對方 <b>${t.fixB.join('、')}</b>` : ''}</div>` : ''}
         <div class="effect"><span>你</span>${whyChips(L, m.base[team], e.sA, m.cv[team], e.cvs[team])}</div>
         <div class="effect"><span>對方</span>${whyChips(L, m.base[t.B], e.sB, m.cv[t.B], e.cvs[t.B])}</div>

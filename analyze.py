@@ -667,7 +667,7 @@ def league_shape(cfg, mine, teams, stats=None, idx=None):
         "teams": {name: web_shape(a) for name, a in teams.items()},
         "rosters": cfg["teams"], "freeAgents": [n for n in (cfg.get("free_agents") or []) if n in ptable],
         "pcols": P_COLS, "players": ptable, "pinfo": player_info(cfg, idx, ptable, stats),
-        "standings": cfg.get("standings") or {}, "ranks": cfg.get("market_ranks") or {}, "playoffTeams": cfg.get("playoff_teams") or 0,
+        "standings": cfg.get("standings") or {}, "ranks": cfg.get("market_ranks") or {}, "positions": cfg.get("positions") or [], "poWeeks": cfg.get("playoff_weeks") or [], "tradeEnd": cfg.get("trade_end") or "", "playoffTeams": cfg.get("playoff_teams") or 0,
         "playoffStart": cfg.get("playoff_start") or 0,
     }
 

@@ -172,6 +172,9 @@ def sync(tok, key, my_team_key):
     cats = [x["display_name"] for x in stats if str(x.get("is_only_display_stat", "0")) != "1"]
     slots = sum(int(d.get("count", 0)) for d in Y.walk(s)
                 if "position" in d and "count" in d and d["position"] not in BENCH_SLOTS)
+    # 陣容位置（PG/SG/G/SF/PF/F/C/Util…），檢查交易後位置排不排得滿
+    positions = [[d["position"], int(d.get("count", 0))] for d in Y.walk(s)
+                 if "position" in d and "count" in d and d["position"] not in BENCH_SLOTS and isinstance(d["position"], str)]
     wtime = int(settings.get("waiver_time") or 0)
     waiver = "faab" if str(settings.get("uses_faab", "0")) == "1" else ("none" if wtime == 0 else "rolling")
 
@@ -248,6 +251,16 @@ def sync(tok, key, my_team_key):
 
     future = future_weeks(tok, key, meta, settings, names)
     stand = standings(tok, key, names)
+    # 季後賽每一週的日期：算球員季後賽有幾場比賽
+    po_weeks = []
+    if str(settings.get("uses_playoff", "0")) == "1":
+        ps, pe = int(num(settings.get("playoff_start_week"))), int(num(meta.get("end_week")))
+        gw = Y.api(tok, f"game/{key.split('.')[0]}/game_weeks")
+        for d in Y.walk(gw):
+            if "game_week" in d:
+                w = flat(d["game_week"])
+                if ps <= int(num(w.get("week"))) <= pe:
+                    po_weeks.append([int(num(w["week"])), w["start"], w["end"]])
     ranks = market_ranks(tok, key)
     uses_po = str(settings.get("uses_playoff", "0")) == "1"
 
@@ -279,6 +292,9 @@ def sync(tok, key, my_team_key):
         "future_weeks": future,
         "standings": stand,
         "market_ranks": ranks,
+        "positions": positions,
+        "playoff_weeks": sorted(po_weeks),
+        "trade_end": meta.get("trade_end_date") or settings.get("trade_end_date"),
         "playoff_teams": int(num(settings.get("num_playoff_teams"))) if uses_po else 0,
         "playoff_start": int(num(settings.get("playoff_start_week"))) if uses_po else 0,
     }
