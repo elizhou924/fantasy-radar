@@ -499,17 +499,25 @@ function zAndLev(L, cvs, t) {
   }
   return { z, lev };
 }
-function swap(m, roster, out, inn) {
-  let r = roster.filter(n => !out.includes(n)).concat(inn), dropped = [];
+// 交易後的陣容：人太多就丟價值最低的；人變少就從自由球員撿最好的補上（skip = 另一隊已經撿走的人）
+function bestFA(L, m, k, skip) {
+  if (!m.faTop) m.faTop = (L.freeAgents || []).filter(n => m.pl[n] && !m.pl[n].out).sort((a, b) => m.pl[b].val - m.pl[a].val);
+  return m.faTop.filter(n => !(skip || []).includes(n)).slice(0, k);
+}
+function swap(m, roster, out, inn, L, skip) {
+  let r = roster.filter(n => !out.includes(n)).concat(inn), dropped = [], picked = [];
   const extra = r.length - roster.length;
   if (extra > 0) {          // 名額不夠：丟掉價值最低的人
     dropped = r.filter(n => !inn.includes(n) && m.pl[n]).sort((a, b) => m.pl[a].val - m.pl[b].val).slice(0, extra);
     r = r.filter(n => !dropped.includes(n));
+  } else if (extra < 0 && L) {   // 多出空位：撿自由球員裡最好的
+    picked = bestFA(L, m, -extra, skip);
+    r = r.concat(picked);
   }
-  return { r, dropped, open: Math.max(0, -extra) };
+  return { r, dropped, picked, open: Math.max(0, -extra - picked.length) };
 }
 function evalTrade(L, A, B, give, get) {
-  const m = M(L), a = swap(m, L.rosters[A], give, get), b = swap(m, L.rosters[B], get, give);
+  const m = M(L), a = swap(m, L.rosters[A], give, get, L), b = swap(m, L.rosters[B], get, give, L, a.picked);
   const cvs = Object.assign({}, m.cv, { [A]: catVals(L, m, a.r), [B]: catVals(L, m, b.r) });
   const sA = score(L, cvs, A), sB = score(L, cvs, B);
   return { cvs, a, b, sA, sB, dA: sA.tot - m.base[A].tot, dB: sB.tot - m.base[B].tot };
@@ -527,20 +535,57 @@ function evalAdd(L, A, add, drop) {
   return { cvs, s, d: s.tot - m.base[A].tot };
 }
 const pp = x => (x >= 0 ? '+' : '−') + Math.abs(x * 100).toFixed(1);
+// ---- 交易價值：避免「明星換角色球員」這種對方不可能接受的組合
+// 淨價值 = 球員價值 − 自由球員撿得到的水準（板凳等級）；再取 1.4 次方，讓一個明星 > 兩個普通球員
+const STAR = 1.4;
+function replLevel(L) {
+  const m = M(L);
+  if (m.repl != null) return m.repl;
+  const fa = (L.freeAgents || []).map(n => m.pl[n]).filter(p => p && !p.out).map(p => p.val).sort((a, b) => b - a);
+  const k = Math.max(0, Math.round(Object.keys(L.rosters).length / 2) - 1);
+  return (m.repl = fa.length ? fa[Math.min(k, fa.length - 1)] : 0);
+}
+function surplus(L, n) { const p = M(L).pl[n]; return p ? Math.max(0, p.val - replLevel(L)) : 0; }
+function pkgVal(L, names) { return names.reduce((a, n) => a + surplus(L, n) ** STAR, 0); }
+// 對方拿到的價值 / 對方送出的價值；1 = 剛好對等，< FAIR_B 就當作對方不會接受
+const FAIR_B = 0.88, FAIR_A = 0.75;
+function fairness(L, give, get) {
+  const g = pkgVal(L, give), r = pkgVal(L, get);
+  return { give: g, get: r, ratio: r > 0 ? g / r : (g > 0 ? 9 : 1) };
+}
+function combos(arr, k) {
+  const out = [], cur = [];
+  (function rec(i) {
+    if (cur.length === k) { out.push(cur.slice()); return; }
+    for (let j = i; j <= arr.length - (k - cur.length); j++) { cur.push(arr[j]); rec(j + 1); cur.pop(); }
+  })(0);
+  return out;
+}
+const SHAPES = [[1, 1], [2, 1], [1, 2], [2, 2], [3, 1], [1, 3], [3, 2], [2, 3]];
 function findTrades(L, A) {
   const m = M(L);
   if (m.found[A]) return m.found[A];
-  const ok = n => m.pl[n] && !m.pl[n].out;
+  // 有價值的健康球員才拿來組交易（板凳等級的人塞進去只是湊數）
+  const ok = n => m.pl[n] && !m.pl[n].out && surplus(L, n) > 0.5;
   const mine = L.rosters[A].filter(ok), res = [];
+  // 三人包只從各隊價值最高的 9 人裡挑（太後面的人湊三人包，現實中也沒人要）
+  const top = arr => arr.slice().sort((x, y) => surplus(L, y) - surplus(L, x)).slice(0, 9);
+  const sets = (arr, k) => combos(k === 3 ? top(arr) : arr, k).map(c => ({ c, v: pkgVal(L, c) }));
+  const mySets = {}; for (let k = 1; k <= 3; k++) mySets[k] = sets(mine, k);
   for (const B of Object.keys(L.rosters)) {
     if (B === A) continue;
-    const theirs = L.rosters[B].filter(ok), tries = [];
-    for (const g of mine) for (const r of theirs) tries.push([[g], [r]]);
-    for (let i = 0; i < mine.length; i++) for (let j = i + 1; j < mine.length; j++) for (const r of theirs) tries.push([[mine[i], mine[j]], [r]]);
-    for (const g of mine) for (let i = 0; i < theirs.length; i++) for (let j = i + 1; j < theirs.length; j++) tries.push([[g], [theirs[i], theirs[j]]]);
-    for (const [give, get] of tries) {
-      const e = evalTrade(L, A, B, give, get);
-      if (e.dA > .02 && e.dB > .01) res.push({ B, give, get, dA: e.dA, dB: e.dB });
+    const theirs = L.rosters[B].filter(ok), thSets = {};
+    for (let k = 1; k <= 3; k++) thSets[k] = sets(theirs, k);
+    for (const [ng, nr] of SHAPES) {
+      for (const G of mySets[ng]) for (const R of thSets[nr]) {
+        // 先用價值快速篩掉：對方拿到的要夠多，你也不要送太多
+        if (G.v < FAIR_B * R.v || R.v < FAIR_A * G.v) continue;
+        // 先只算你這邊（省一半時間），你沒變強就不用算對方
+        const ra = swap(m, L.rosters[A], G.c, R.c, L).r;
+        if (score(L, Object.assign({}, m.cv, { [A]: catVals(L, m, ra) }), A).tot - m.base[A].tot <= .02) continue;
+        const e = evalTrade(L, A, B, G.c, R.c);
+        if (e.dA > .02 && e.dB > .01) res.push({ B, give: G.c, get: R.c, dA: e.dA, dB: e.dB, fair: G.v / (R.v || 1) });
+      }
     }
   }
   // 對你最有利、而且對方也會變強的排前面；每隊最多 2 筆、同一位球員最多出現 2 次，避免整張表都是同一招
@@ -1072,7 +1117,7 @@ function renderTrade(L, T) {
     : '<p class="empty">找不到類別剛好互補的隊伍。</p>';
   return `
   <section class="card">${ch('找交易對象', 'Trade finder')}
-    <p class="sub">用全聯盟陣容算每一隊的強弱，跟你剛好相反的就是互補的對象（點隊名帶進交易分析器）。建議交易都是<b style="color:var(--ink)">你和對方對全聯盟的勝率都會提高</b>的組合，比較談得成</p>
+    <p class="sub">用全聯盟陣容算每一隊的強弱，跟你剛好相反的就是互補的對象（點隊名帶進交易分析器）。建議交易要同時符合：<b style="color:var(--ink)">雙方送出的球員價值相當</b>，而且<b style="color:var(--ink)">你和對方對全聯盟的勝率都會提高</b>（一換一到三換二都試過），比較談得成</p>
     <h3>互補的隊伍</h3><div class="comps">${compHtml}</div>
     <h3>建議交易</h3><div id="found"><p class="empty">計算中…</p></div>
   </section>
@@ -1103,13 +1148,17 @@ function tradeResult(L, m) {
       <small>第 ${r0}${r0 === r1 ? '' : `→<b style="color:${better ? 'var(--win)' : 'var(--loss)'}">${r1}</b>`} 名</small></div>`;
   };
   const rows = L.cats.map(c => `<tr><td class="cat">${c}</td><td>${cell(c, m.cv[A], e.cvs[A], rA0[c], rA1[c])}</td><td>${cell(c, m.cv[B], e.cvs[B], rB0[c], rB1[c])}</td></tr>`).join('');
-  const up = x => x > .005;
-  const verdict = up(e.dmA) && up(e.dmB) ? ['雙贏，值得提', 'c-win'] : up(e.dmA) && e.dmB < -.005 ? ['對你有利，對方可能不接受', 'c-cy']
+  const up = x => x > .005, fr = fairness(L, trade.give, trade.get);
+  const lopsided = trade.get.length && fr.ratio < FAIR_B;
+  const verdict = lopsided && up(e.dmA) ? ['對你有利，但對方送出的價值高很多，很難談成', 'c-cy']
+    : up(e.dmA) && up(e.dmB) ? ['雙贏，值得提', 'c-win'] : up(e.dmA) && e.dmB < -.005 ? ['對你有利，對方可能不接受', 'c-cy']
     : up(e.dmA) ? ['對你有利', 'c-win'] : up(e.dmB) ? ['對方比較划算', 'c-loss'] : ['兩邊都沒有明顯變好', 'c-plain'];
   const notes = [];
   if (e.a.dropped.length) notes.push(`你要丟掉 ${e.a.dropped.map(esc).join('、')}`);
   if (e.b.dropped.length) notes.push(`對方要丟掉 ${e.b.dropped.map(esc).join('、')}`);
-  if (e.a.open) notes.push(`你多出 ${e.a.open} 個空位可以再撿人（沒算進去）`);
+  if (trade.give.length && trade.get.length) notes.push(fr.ratio > 1.15 ? '你送出的價值比較高' : fr.ratio < .95 ? `對方送出的價值比較高（你送出的只有對方的 ${Math.round(fr.ratio * 100)}%）` : '雙方送出的價值差不多');
+  if (e.a.picked.length) notes.push(`你多出空位，已假設撿 ${e.a.picked.map(esc).join('、')}（目前最好的自由球員）`);
+  if (e.b.picked.length) notes.push(`對方多出空位，已假設撿 ${e.b.picked.map(esc).join('、')}`);
   return `<div class="kpis k3" style="margin-top:14px">
       <div class="kpi"><span>你的對戰勝率</span><b class="${e.dmA >= 0 ? 'pos' : 'neg'}">${pp(e.dmA)}%</b><i>${Math.round(m.base[A].mw * 100)}% → ${Math.round(e.mwA * 100)}%</i></div>
       <div class="kpi"><span>對方的對戰勝率</span><b class="${e.dmB >= 0 ? 'pos' : 'neg'}">${pp(e.dmB)}%</b><i>${Math.round(m.base[B].mw * 100)}% → ${Math.round(e.mwB * 100)}%</i></div>
@@ -1122,25 +1171,30 @@ function tradeResult(L, m) {
       <table class="tbl"><thead><tr><th>類別</th><th>你 每週 / 排名</th><th>對方 每週 / 排名</th></tr></thead><tbody>${rows}</tbody></table>
     </div>`;
 }
+// 你送出的價值 ÷ 你拿到的價值
+function fairChip(r) {
+  const [t, c] = r > 1.15 ? ['你多給一點', 'c-cy'] : r < .95 ? ['你小賺', 'c-win'] : ['價值對等', 'c-plain'];
+  return `<span class="chip ${c}">${t}</span>`;
+}
 function fillFound(L) {
   const box = $('found');
   if (!box) return;
   const m = M(L), list = findTrades(L, team);
   box.innerHTML = list.length ? list.map((t, i) => {
     const e = withMW(L, evalTrade(L, team, t.B, t.give, t.get), team, t.B);
-    const extra = (e.a.open ? '　你多出一個空位可以撿人' : '') + (e.a.dropped.length ? '　你要丟 ' + e.a.dropped.map(esc).join('、') : '');
+    const extra = (e.a.picked.length ? '　你可以多撿 ' + e.a.picked.map(esc).join('、') : '') + (e.a.dropped.length ? '　你要丟 ' + e.a.dropped.map(esc).join('、') : '');
     return `<div class="trade-li"><span class="rk">${i + 1}</span>
       <div class="body">
         <div class="tside"><span>送出</span><div class="pls">${t.give.map(n => pl(L, n, '', 28)).join('')}</div></div>
         <div class="tside"><span>換到</span><div class="pls">${t.get.map(n => pl(L, n, '', 28)).join('')}</div></div>
-        <div class="note">對象 <b>${esc(t.B)}</b>${extra}</div>
+        <div class="note">對象 <b>${esc(t.B)}</b>　${fairChip(t.fair)}${extra}</div>
         <div class="effect"><span>你</span>${whyChips(L, m.base[team], e.sA, m.cv[team], e.cvs[team])}</div>
         <div class="effect"><span>對方</span>${whyChips(L, m.base[t.B], e.sB, m.cv[t.B], e.cvs[t.B])}</div>
         <button class="btn" data-load="${i}">放進交易分析器 →</button>
       </div>
       <div class="score"><b class="${e.dmA >= 0 ? 'pos' : 'neg'}">${pp(e.dmA)}%</b><span>你的勝率</span></div>
       <div class="score v"><b class="${e.dmB >= 0 ? 'pos' : 'neg'}">${pp(e.dmB)}%</b><span>對方勝率</span></div></div>`;
-  }).join('') : '<p class="empty">找不到雙方都會變強的交易（一換一、二換一都試過了）。</p>';
+  }).join('') : '<p class="empty">找不到價值相當、雙方又都會變強的交易（一換一到三換二都試過了）。</p>';
 }
 
 // ---------------------------------------------------------------- 每日出賽日曆
