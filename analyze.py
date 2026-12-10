@@ -606,7 +606,8 @@ def league_shape(cfg, mine, teams, stats=None, idx=None):
         "teamCount": len(cfg["teams"]),
         "matchups": [{"a": m["a"], "b": m["b"],
                       "expA": teams[m["a"]]["base_sum"] if m["a"] in teams else None,
-                      "wtlA": [round(x, 4) for x in teams[m["a"]]["base_wtl"]] if m["a"] in teams else None}
+                      "wtlA": [round(x, 4) for x in teams[m["a"]]["base_wtl"]] if m["a"] in teams else None,
+                      "pA": [round(x["p"], 4) for x in teams[m["a"]]["base"]] if m["a"] in teams else None}
                      for m in pairs],
         "teams": {name: web_shape(a) for name, a in teams.items()},
         "rosters": cfg["teams"], "freeAgents": [n for n in (cfg.get("free_agents") or []) if n in ptable],

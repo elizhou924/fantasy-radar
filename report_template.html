@@ -109,6 +109,7 @@ h3{font-size:13px;font-weight:700;margin:14px 0 8px;color:var(--muted);display:f
 .side.opp{text-align:right}
 .side.opp .linkbtn{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block;font-size:17px;font-weight:800;text-align:right;width:100%}
 .proj{text-align:center}
+.proj .sub{display:block;margin-top:3px;font-size:11.5px;color:var(--dim);font-family:var(--mono);letter-spacing:0}
 .proj .big{font-size:34px;font-weight:700;line-height:1}
 .proj .dash{color:var(--dim);margin:0 6px;font-size:26px}
 @media (max-width:520px){.side b,.side.opp .linkbtn{font-size:14.5px}.proj .big{font-size:26px}.proj .dash{margin:0 3px;font-size:20px}}
@@ -293,6 +294,10 @@ footer .keys{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center}
   .mrow .linkbtn{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere;font-size:13px;line-height:1.35}
   .mrow .t.b .linkbtn{text-align:right;width:100%}
   .kpi b{font-size:18px}
+  .hero .teams{grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-areas:"proj proj" "me opp";row-gap:10px}
+  .hero .teams .proj{grid-area:proj}
+  .hero .teams .me{grid-area:me}
+  .hero .teams .opp{grid-area:opp}
 }
 @media (max-width:360px){
   .kpi b{font-size:15px;letter-spacing:-.02em}
@@ -591,6 +596,14 @@ function initials(n) {
   const p = String(n).replace(/[^A-Za-z .'-]/g, '').split(/\s+/).filter(Boolean);
   return ((p[0] || '?')[0] + ((p[1] || '')[0] || '')).toUpperCase();
 }
+// 最可能的比分：各類別勝率當成獨立事件，算出 0..n 勝每一種的機率，取最大的那個
+function likely(ps) {
+  let d = [1];
+  for (const p of ps) { const nx = new Array(d.length + 1).fill(0); d.forEach((x, i) => { nx[i] += x * (1 - p); nx[i + 1] += x * p; }); d = nx; }
+  let k = 0; d.forEach((x, i) => { if (x > d[k]) k = i; });
+  return [k, d[k]];
+}
+function scoreTxt(ps, n) { const [k] = likely(ps); return `${k}–${n - k}`; }
 function info(L, name) { return L.pinfo[name] || ['', '', '', 0, 0]; }
 function trendBadge(t) {
   if (!t) return '';
@@ -749,6 +762,7 @@ function renderWeek(L, T) {
       <td><span class="heat" style="background:${heatBg(x.p)}">${Math.round(x.p * 100)}%</span></td>
       <td class="hide-m"><span class="chip ${cls}">${lab}</span></td></tr>`;
   }).join('');
+  const LK = likely(T.matchup.map(x => x.p));
   const tie = n % 2 === 0 ? `<span><i style="background:var(--dim)"></i>平手 ${Math.round(T.wtl[1] * 100)}%</span>` : '';
 
   const injured = side => (L.rosters[side] || []).filter(nm => { const f = info(L, nm); return f[1] || f[3]; });
@@ -756,7 +770,7 @@ function renderWeek(L, T) {
 
   const overview = L.matchups.map(m => {
     const w = m.wtlA, sel = (m.a === team || m.b === team) ? ' sel' : '';
-    const mid = w ? `<b>${m.expA.toFixed(1)}–${(n - m.expA).toFixed(1)}</b>${wtlBar(w)}` : '—';
+    const mid = w ? `<b title="期望 ${m.expA.toFixed(1)}–${(n - m.expA).toFixed(1)}">${m.pA ? scoreTxt(m.pA, n) : m.expA.toFixed(1) + '–' + (n - m.expA).toFixed(1)}</b>${wtlBar(w)}` : '—';
     return `<div class="mrow${sel}"><span class="t">${teamBtn(m.a)}</span><span class="mid">${mid}</span><span class="t b">${teamBtn(m.b)}</span></div>`;
   }).join('');
 
@@ -764,7 +778,7 @@ function renderWeek(L, T) {
   <section class="card hero">
     <div class="teams">
       <div class="side me"><span class="lbl">YOU 你的隊伍</span><b>${esc(T.myTeam)}</b></div>
-      <div class="proj"><span class="num big">${T.expected.toFixed(1)}</span><span class="dash">–</span><span class="num big">${(n - T.expected).toFixed(1)}</span><span class="lbl">預估類別 PROJ</span></div>
+      <div class="proj"><span class="num big">${LK[0]}</span><span class="dash">–</span><span class="num big">${n - LK[0]}</span><span class="lbl">最可能比分 PROJ</span><span class="sub">期望 ${T.expected.toFixed(1)} 類 · 這個比分機率 ${Math.round(LK[1] * 100)}%</span></div>
       <div class="side opp"><span class="lbl">OPP 本週對手</span>${teamBtn(T.opponent)}</div>
     </div>
     ${wtlBar(T.wtl)}
@@ -814,7 +828,7 @@ function renderPlan(L, T) {
         </div>
         <div class="score"><b class="pos">+${s.gain.toFixed(2)}</b><span>多贏類別</span></div></div>`).join('') +
       `<div class="kpis k2">
-        <div class="kpi"><span>照計畫換人後</span><b>${P.total.toFixed(1)}–${(n - P.total).toFixed(1)}</b><i>原本 ${T.expected.toFixed(1)}–${(n - T.expected).toFixed(1)}</i></div>
+        <div class="kpi"><span>照計畫換人後</span><b>${scoreTxt(Object.values(P.cats), n)}</b><i>原本 ${scoreTxt(T.matchup.map(x => x.p), n)}・期望 ${T.expected.toFixed(1)} → ${P.total.toFixed(1)} 類</i></div>
         <div class="kpi"><span>贏下過半</span><b class="pos">${Math.round(P.wtl[0] * 100)}%</b><i>原本 ${Math.round(T.wtl[0] * 100)}%</i></div>
       </div>`;
   } else {
