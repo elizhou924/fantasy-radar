@@ -65,6 +65,7 @@ def players_in(node):
         status = meta.get("status")
         out.append({"name": full, "team": meta.get("editorial_team_abbr"),
                     "status": status if isinstance(status, str) else "",
+                    "pos": meta.get("display_position") or "",
                     "slot": slot})
     return out
 
@@ -106,6 +107,7 @@ def sync(tok, key, my_team_key):
     # 全聯盟陣容：球隊強弱排名要看每一隊
     r = Y.api(tok, f"league/{key}/teams/roster")
     names, teams, unavailable, questionable, nba_team, adds_used = {}, {}, [], [], {}, {}
+    pinfo = {}      # 球員名 → [Yahoo 傷病狀態, 守備位置, 陣容位置]
     for x in Y.walk(r):
         if "team" not in x or not isinstance(x["team"], list):
             continue
@@ -121,6 +123,7 @@ def sync(tok, key, my_team_key):
         adds_used[tname] = int(num(ra.get("value"))) if isinstance(ra, dict) else 0
         for p in roster:
             nba_team[p["name"]] = p["team"]
+            pinfo[p["name"]] = [p["status"], p["pos"], p["slot"] or ""]
             if p["status"] in OUT_STATUS or p["slot"] in IL_SLOTS:
                 unavailable.append(p["name"])
             elif p["status"]:
@@ -155,6 +158,7 @@ def sync(tok, key, my_team_key):
     free = [p["name"] for p in fas if p["status"] not in OUT_STATUS]
     for p in fas:
         nba_team[p["name"]] = p["team"]
+        pinfo.setdefault(p["name"], [p["status"], p["pos"], ""])
     # 球員目前在哪一隊以 Yahoo 為準：被交易後還沒上場的人，NBA 數據裡還是舊球隊
     nba_team = {n: TEAM_ABBR.get(t.upper(), t.upper()) for n, t in nba_team.items() if t}
 
@@ -180,6 +184,7 @@ def sync(tok, key, my_team_key):
         "current_score": {"mine": team_stats(sides[me_i]), "opponent": team_stats(sides[1 - me_i])},
         "matchups": matchups,
         "adds_used": adds_used,
+        "player_info": pinfo,
         "player_teams": nba_team,
     }
     path = LEAGUE_DIR / f"yahoo_{key.split('.')[-1]}.json"

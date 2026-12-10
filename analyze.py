@@ -155,7 +155,7 @@ def analyze(cfg, stats, idx, sched, logs_by_day, verbose=True):
     if cfg.get("free_agents"):
         # 直接貼 Yahoo 自由球員頁面的名單，最準
         free = []
-        fa_note = ("Yahoo 目前可撿的前 100 名（已排除傷兵）" if cfg.get("_source") == "yahoo"
+        fa_note = ("Yahoo 前 100 名・不含傷兵" if cfg.get("_source") == "yahoo"
                    else "你提供的自由球員名單")
         for n in cfg["free_agents"]:
             p, msg = idx.find(n)
@@ -171,7 +171,7 @@ def analyze(cfg, stats, idx, sched, logs_by_day, verbose=True):
     if cfg["current_score"]:
         my_done = {k: float(v) for k, v in cfg["current_score"].get("mine", {}).items()}
         opp_done = {k: float(v) for k, v in cfg["current_score"].get("opponent", {}).items()}
-        score_source = "你提供的比分"
+        score_source = "Yahoo 即時比分" if cfg.get("_source") == "yahoo" else "你提供的比分"
     else:
         my_done = done_totals(me, stats, sched, cats, slots, past, logs_by_day)
         opp_done = done_totals(opp, stats, sched, cats, slots, past, logs_by_day)
@@ -452,7 +452,7 @@ def main():
 
     if want_json or want_html:
         payload = {"generated": datetime.now(ZoneInfo("Asia/Taipei")).isoformat(timespec="seconds"),
-                   "leagues": leagues}
+                   "leagues": leagues, "games": today_games()}
         if want_json:
             path = HERE / "web_data.json"
             path.write_text(json.dumps(payload, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -469,6 +469,23 @@ def main():
             # 網頁開著時會定期讀這個小檔案，發現有新版本就自動更新
             (site / "version.json").write_text(json.dumps({"generated": payload["generated"]}), encoding="utf-8")
             print(f"已輸出 {path.name} 和 site/index.html，直接用瀏覽器打開就好")
+
+
+def today_games():
+    """美東今天的 NBA 賽事和比分（抓不到不影響其他功能）。"""
+    try:
+        import espn_data
+        today = E.today_et()
+        # 今天沒比賽（例如 NBA 盃休兵日）就往後找下一個比賽日
+        for i in range(4):
+            day = today + timedelta(days=i)
+            games = espn_data.games_on(day)
+            if games:
+                return {"today": today.isoformat(), "day": day.isoformat(), "list": games}
+        return {"today": today.isoformat(), "day": today.isoformat(), "list": []}
+    except Exception as e:      # noqa: BLE001
+        print(f"今日賽事抓取失敗（不影響分析）：{e}")
+        return {"today": E.today_et().isoformat(), "day": E.today_et().isoformat(), "list": []}
 
 
 def every_team(cfg, stats, idx, sched, logs_by_day):
@@ -511,6 +528,17 @@ def player_table(cfg, stats, idx):
     return table
 
 
+def player_info(cfg, idx, ptable):
+    """網頁顯示用：頭像 ID（NBA 官方 ID 或 espn:xxx）、Yahoo 傷病狀態、守備位置、是否在傷兵位置。"""
+    info = cfg.get("player_info", {})
+    out = {}
+    for n in ptable:
+        p, _ = idx.find(n)
+        st, pos, slot = (info.get(n) or ["", "", ""])
+        out[n] = [str(p["id"]) if p else "", st or "", pos or "", 1 if slot in ("IL", "IL+") else 0]
+    return out
+
+
 def league_shape(cfg, mine, teams, stats=None, idx=None):
     """網頁用：聯盟共用的設定 + 每一隊各自的分析 + 本週所有對戰的總覽。"""
     cats = cfg["categories"]
@@ -530,7 +558,7 @@ def league_shape(cfg, mine, teams, stats=None, idx=None):
                      for m in pairs],
         "teams": {name: web_shape(a) for name, a in teams.items()},
         "rosters": cfg["teams"], "freeAgents": [n for n in (cfg.get("free_agents") or []) if n in ptable],
-        "pcols": P_COLS, "players": ptable,
+        "pcols": P_COLS, "players": ptable, "pinfo": player_info(cfg, idx, ptable),
     }
 
 

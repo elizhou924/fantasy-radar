@@ -56,6 +56,25 @@ def scoreboard(day):
     return [e for e in events if counts_for_fantasy(e)]
 
 
+def games_on(day):
+    """某一天（美東日期）的所有比賽：對戰組合、比分、進行到第幾節。給網頁上方的賽事列用。"""
+    out = []
+    for e in get(f"{API}scoreboard?dates={day.strftime('%Y%m%d')}", tries=2).get("events", []):
+        comp = (e.get("competitions") or [{}])[0]
+        st = e.get("status", {}).get("type", {})
+        side = {}
+        for t in comp.get("competitors", []):
+            ab = t["team"]["abbreviation"]
+            rec = (t.get("records") or [{}])[0].get("summary", "")
+            side[t["homeAway"]] = {"abbr": ABBR.get(ab, ab), "logo": ab.lower(),
+                                   "score": t.get("score", ""), "record": rec}
+        if "home" in side and "away" in side:
+            out.append({"id": e.get("id"), "state": st.get("state"), "detail": st.get("shortDetail", ""),
+                        "start": e.get("date"), "away": side["away"], "home": side["home"]})
+    out.sort(key=lambda g: (g["start"] or "", g["id"] or ""))
+    return out
+
+
 def box(event_id):
     """已經結束的比賽不會再變，存下來，下次就不用再抓。"""
     CACHE.mkdir(parents=True, exist_ok=True)
