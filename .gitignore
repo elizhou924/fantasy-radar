@@ -1,0 +1,21 @@
+# 金鑰和登入憑證：絕對不能上傳
+.env
+tokens.json
+
+# 每次執行重新產生的東西
+data/
+leagues/yahoo_*.json
+nba/espn_cache/
+nba/gamelog_2026-27.json
+nba/players.json
+report.html
+web_data.json
+site/
+
+# 本機用
+.claude/
+__pycache__/
+.DS_Store
+
+# 個人文件
+yahoo-application-draft.md

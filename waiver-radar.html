@@ -1,0 +1,580 @@
+<title>補強雷達</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Noto+Sans+TC:wght@400;500;700&display=swap">
+<style>
+/* Layout: scoreboard-style tool — league tabs on top, matchup + team strength side by side, free-agent board full width, lineup + settings below */
+:root {
+  --bg: #F2F4F8;
+  --surface: #FFFFFF;
+  --surface-2: #F7F8FB;
+  --ink: #131A2A;
+  --muted: #5A6477;
+  --line: #DCE1EA;
+  --accent: #2B4FE0;
+  --accent-soft: #E7ECFE;
+  --win: #11804F;
+  --win-soft: #E2F4EB;
+  --loss: #C2343C;
+  --loss-soft: #FBE7E8;
+  --warn: #9A6412;
+  --warn-soft: #FBF0DC;
+  --font-display: "Barlow Condensed", "Arial Narrow", "Noto Sans TC", sans-serif;
+  --font-body: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0C111B; --surface: #141B29; --surface-2: #1A2232; --ink: #E7EBF3; --muted: #95A1B6; --line: #273145;
+    --accent: #84A0FF; --accent-soft: #1D2A50; --win: #43C98D; --win-soft: #12301F; --loss: #F26B71; --loss-soft: #3A1A1D;
+    --warn: #E5B04F; --warn-soft: #362A12; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0C111B; --surface: #141B29; --surface-2: #1A2232; --ink: #E7EBF3; --muted: #95A1B6; --line: #273145;
+  --accent: #84A0FF; --accent-soft: #1D2A50; --win: #43C98D; --win-soft: #12301F; --loss: #F26B71; --loss-soft: #3A1A1D;
+  --warn: #E5B04F; --warn-soft: #362A12; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--ink); font-family: var(--font-body); font-size: 14px; line-height: 1.55; }
+.wrap { max-width: 1180px; margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 20px 48px; display: grid; gap: 18px; }
+.num, .tab, h1, .kpi b { font-family: var(--font-display); font-variant-numeric: tabular-nums; }
+.num { font-variant-numeric: tabular-nums; }
+header.top { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
+h1 { font-size: 30px; font-weight: 700; letter-spacing: .02em; margin: 0; line-height: 1; }
+h1 small { font-family: var(--font-body); font-size: 13px; font-weight: 500; color: var(--muted); letter-spacing: 0; margin-left: 8px; }
+.demo { margin-left: auto; font-size: 12px; color: var(--warn); background: var(--warn-soft); padding: 4px 10px; border-radius: 999px; }
+nav.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); overflow-x: auto; }
+.tab { appearance: none; border: 0; background: none; color: var(--muted); font-size: 18px; font-weight: 600; padding: 8px 14px 10px; cursor: pointer; border-bottom: 3px solid transparent; margin-bottom: -1px; white-space: nowrap; }
+.tab[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); }
+.tab:focus-visible, button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; min-width: 0; }
+.card h2 { font-size: 16px; margin: 0 0 4px; font-weight: 700; text-wrap: balance; }
+.card .sub { color: var(--muted); font-size: 12.5px; margin: 0 0 12px; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+@media (max-width: 860px) { .grid2 { grid-template-columns: 1fr; } }
+.summary { display: grid; gap: 14px; }
+.vs { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; }
+.vs .teams { font-size: 20px; font-weight: 700; }
+.vs .teams em { font-style: normal; color: var(--muted); font-weight: 500; margin: 0 6px; font-size: 15px; }
+.vs .when { color: var(--muted); font-size: 13px; }
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.kpi { background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; display: grid; gap: 2px; }
+.kpi span { font-size: 12px; color: var(--muted); }
+.kpi b { font-size: 26px; font-weight: 700; line-height: 1.1; }
+.kpi i { font-style: normal; font-size: 12px; color: var(--muted); }
+.tip { font-size: 13px; padding: 10px 12px; border-radius: 8px; background: var(--accent-soft); color: var(--ink); }
+.tip b { color: var(--accent); }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 13px; }
+th, td { padding: 7px 8px; text-align: right; border-bottom: 1px solid var(--line); white-space: nowrap; }
+th { font-size: 11.5px; color: var(--muted); font-weight: 500; letter-spacing: .04em; }
+th:first-child, td:first-child { text-align: left; }
+td.cat { font-family: var(--font-display); font-weight: 700; font-size: 15px; }
+td .now { color: var(--muted); }
+.pbar { display: inline-flex; align-items: center; gap: 8px; justify-content: flex-end; }
+.pbar .track { width: 70px; height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.pbar .fill { height: 100%; border-radius: 3px; }
+.chip { display: inline-block; font-size: 11.5px; padding: 1px 8px; border-radius: 999px; font-weight: 500; line-height: 1.6; white-space: nowrap; }
+.c-win { background: var(--win-soft); color: var(--win); }
+.c-loss { background: var(--loss-soft); color: var(--loss); }
+.c-mid { background: var(--accent-soft); color: var(--accent); }
+.c-warn { background: var(--warn-soft); color: var(--warn); }
+.c-plain { background: var(--surface-2); color: var(--muted); border: 1px solid var(--line); }
+.bg-win { background: var(--win); } .bg-loss { background: var(--loss); } .bg-mid { background: var(--accent); }
+.ranks { display: grid; gap: 7px; }
+.rank { display: grid; grid-template-columns: 46px 1fr 86px; gap: 10px; align-items: center; font-size: 13px; }
+.rank .lab { font-family: var(--font-display); font-weight: 700; font-size: 15px; }
+.rank .bar { height: 10px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 5px; overflow: hidden; }
+.rank .bar div { height: 100%; }
+.rank .r { text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+.rank .r b { color: var(--ink); font-family: var(--font-display); font-size: 15px; }
+.advice { display: flex; flex-wrap: wrap; gap: 6px 10px; margin-top: 12px; font-size: 13px; align-items: center; }
+.toolbar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 12px; }
+.toolbar .lbl { font-size: 12px; color: var(--muted); margin-right: 4px; }
+.seg { appearance: none; border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 999px; padding: 4px 12px; font: inherit; font-size: 12.5px; cursor: pointer; }
+.seg.cat { font-family: var(--font-display); font-weight: 600; font-size: 14px; padding: 2px 10px; }
+.seg[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--surface); }
+ol.fa { list-style: none; margin: 0; padding: 0; display: grid; }
+.fa li { display: grid; grid-template-columns: 28px minmax(0, 1fr) 132px 92px 92px; gap: 12px; align-items: center; padding: 12px 0; border-top: 1px solid var(--line); }
+.fa li:first-child { border-top: 0; }
+.fa .rk { font-family: var(--font-display); font-weight: 700; font-size: 20px; color: var(--muted); }
+.fa .nm { font-weight: 700; font-size: 15px; display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
+.fa .nm .meta { font-weight: 400; font-size: 12.5px; color: var(--muted); }
+.fa .line { font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; margin-top: 2px; }
+.fa .line b { color: var(--ink); font-weight: 500; }
+.fa .why { font-size: 12.5px; margin-top: 4px; }
+.fa .drop { font-size: 12px; color: var(--muted); margin-top: 2px; }
+.dots { display: flex; gap: 4px; }
+.dots span { width: 28px; text-align: center; font-size: 11px; color: var(--muted); }
+.dots span i { display: block; margin: 0 auto 2px; width: 10px; height: 10px; border-radius: 50%; border: 1px solid var(--line); background: var(--surface-2); }
+.dots span.on i { background: var(--accent); border-color: var(--accent); }
+.dots span.late i { background: var(--warn-soft); border-color: var(--warn); }
+.score { text-align: right; }
+.score b { font-family: var(--font-display); font-size: 24px; font-weight: 700; display: block; line-height: 1; }
+.score span { font-size: 11px; color: var(--muted); }
+.pos { color: var(--win); } .neg { color: var(--loss); }
+.more { margin-top: 10px; }
+@media (max-width: 760px) {
+  .fa li { grid-template-columns: 24px minmax(0, 1fr) 80px; }
+  .fa .dots { grid-column: 2 / 3; }
+  .fa .score.ros { grid-column: 3 / 4; grid-row: 2; }
+}
+.days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
+.day { border: 1px solid var(--line); border-radius: 8px; padding: 8px 6px; text-align: center; background: var(--surface-2); min-width: 0; }
+.day .d { font-size: 12px; color: var(--muted); }
+.day .n { font-family: var(--font-display); font-size: 22px; font-weight: 700; line-height: 1.2; }
+.day.past { opacity: .5; }
+.day.today { border-color: var(--accent); }
+.day .chip { margin-top: 4px; font-size: 10.5px; padding: 0 6px; }
+.benched { font-size: 12.5px; color: var(--muted); margin-top: 10px; }
+@media (max-width: 520px) { .days { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.form { display: grid; gap: 14px; }
+.field { display: grid; gap: 6px; }
+.field > label, .field > .flabel { font-size: 12.5px; font-weight: 500; }
+.field .hint { font-size: 12px; color: var(--muted); }
+.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+select, input[type="number"] { font: inherit; font-size: 13px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); }
+input[type="number"] { width: 72px; }
+input[type="range"] { width: 100%; accent-color: var(--accent); }
+.cats { display: flex; flex-wrap: wrap; gap: 6px; }
+.catchip { border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; background: var(--surface-2); font-size: 11.5px; color: var(--muted); }
+.catchip b { display: block; font-family: var(--font-display); font-size: 15px; color: var(--ink); }
+.ov { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+@media (max-width: 860px) { .ov { grid-template-columns: 1fr; } }
+.ov .card { display: grid; gap: 12px; align-content: start; }
+.ov h2 { font-size: 20px; font-family: var(--font-display); }
+.ov .stat { display: flex; flex-wrap: wrap; gap: 8px 18px; }
+.ov .stat div span { display: block; font-size: 12px; color: var(--muted); }
+.ov .stat div b { font-family: var(--font-display); font-size: 24px; }
+.list { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; font-size: 13px; }
+.list li { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
+.open { appearance: none; border: 1px solid var(--accent); color: var(--accent); background: none; border-radius: 6px; padding: 6px 12px; font: inherit; font-size: 13px; cursor: pointer; justify-self: start; }
+.sources { font-size: 12.5px; color: var(--muted); }
+.sources table td, .sources table th { white-space: normal; text-align: left; }
+footer { font-size: 12px; color: var(--muted); }
+@media (prefers-reduced-motion: no-preference) { .fill, .rank .bar div { transition: width .3s ease; } }
+</style>
+
+<div class="wrap">
+  <header class="top">
+    <h1>補強雷達<small>Fantasy NBA 自由市場分析</small></h1>
+    <span class="demo">示範資料：球員、數據、聯盟都是虛構的</span>
+  </header>
+  <nav class="tabs" id="tabs" role="tablist"></nav>
+  <main id="view" class="summary"></main>
+  <section class="card sources">
+    <h2>接上真實資料後的來源</h2>
+    <div class="scroll">
+      <table>
+        <tr><th>資料</th><th>來源</th><th>更新頻率</th></tr>
+        <tr><td>聯盟設定、計分類別、陣容、對戰、自由球員名單</td><td>Yahoo Fantasy API（登入授權）</td><td>每次打開頁面</td></tr>
+        <tr><td>往年數據（上一季逐場）</td><td>NBA 官方數據（stats.nba.com）</td><td>季前一次</td></tr>
+        <tr><td>本季逐場數據、上場時間</td><td>NBA 官方數據</td><td>每天賽後</td></tr>
+        <tr><td>賽程、傷病狀態</td><td>NBA 官方賽程與傷病報告</td><td>每天數次</td></tr>
+      </table>
+    </div>
+  </section>
+  <footer>預估方式：每位球員的單場數據 = 往年平均與本季平均依場數加權。勝率以每天實際能上場的先發位置計算，假設今天比賽開打前撿人就能上場。</footer>
+</div>
+
+<script>
+// ---------- seeded random ----------
+function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+function gaussOf(r){let u=0,v=0;while(!u)u=r();while(!v)v=r();return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v)}
+const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
+const lerp=(a,b,t)=>a+(b-a)*t;
+const avg=a=>a.reduce((s,x)=>s+x,0)/(a.length||1);
+function Phi(x){const t=1/(1+0.2316419*Math.abs(x));const d=0.3989423*Math.exp(-x*x/2);const p=d*t*(0.3193815+t*(-0.3565638+t*(1.781478+t*(-1.821256+t*1.330274))));return x>0?1-p:p}
+
+const rnd=mulberry32(20261022);
+const g=()=>gaussOf(rnd);
+
+// ---------- week & schedule ----------
+const DAYS=[['10/19','一'],['10/20','二'],['10/21','三'],['10/22','四'],['10/23','五'],['10/24','六'],['10/25','日']];
+const TODAY=3;
+const NBA=['ATL','BOS','BKN','CHA','CHI','CLE','DAL','DEN','DET','GSW','HOU','IND','LAC','LAL','MEM','MIA','MIL','MIN','NOP','NYK','OKC','ORL','PHI','PHX','POR','SAC','SAS','TOR','UTA','WAS'];
+const SCHED={};
+NBA.forEach(t=>{const n=rnd()<.45?4:3;const s=new Set();while(s.size<n)s.add(Math.floor(rnd()*7));SCHED[t]=s});
+
+// ---------- categories ----------
+const CAT={
+  'FG%':{kind:'ratio',m:'fgm',a:'fga',vk:'fgm',zh:'投籃命中率'},
+  'FT%':{kind:'ratio',m:'ftm',a:'fta',vk:'ftm',zh:'罰球命中率'},
+  '3P%':{kind:'ratio',m:'tpm',a:'tpa',vk:'tpm_r',zh:'三分命中率'},
+  '3PM':{kind:'count',s:'tpm',zh:'三分球數'},
+  'PTS':{kind:'count',s:'pts',zh:'得分'},
+  'REB':{kind:'count',s:'reb',zh:'籃板'},
+  'AST':{kind:'count',s:'ast',zh:'助攻'},
+  'STL':{kind:'count',s:'stl',zh:'抄截'},
+  'BLK':{kind:'count',s:'blk',zh:'阻攻'},
+  'TO':{kind:'count',s:'to',low:true,zh:'失誤'},
+  'DD':{kind:'thresh',s:'dd',zh:'雙十'}
+};
+const kindLabel=C=>C.kind==='ratio'?'比率，依出手量加權':C.low?'越少越好':C.kind==='thresh'?'門檻，用逐場機率估算':'累計';
+
+// ---------- players ----------
+const ARCH={
+  PG:{pos:'PG',pts:[9,27],reb:[2.6,5.5],ast:[4,9.8],stl:[.7,1.7],blk:[.1,.5],tpm:[1,3.4],to:[1.4,3.6],fg:[.42,.48],ft:[.80,.91],tp:[.33,.39],ftr:.24},
+  W:{pos:'SG/SF',pts:[9,25],reb:[3.4,6.5],ast:[1.8,4.5],stl:[.6,1.4],blk:[.2,.7],tpm:[1,3],to:[1,2.6],fg:[.44,.49],ft:[.76,.88],tp:[.34,.40],ftr:.22},
+  B:{pos:'C',pts:[7,22],reb:[6.5,12.5],ast:[.8,3.2],stl:[.4,1],blk:[.9,2.4],tpm:[0,.4],to:[1,2.6],fg:[.53,.65],ft:[.55,.76],tp:[.24,.33],ftr:.34},
+  SB:{pos:'PF/C',pts:[9,21],reb:[5.5,9.5],ast:[1.2,3.2],stl:[.5,1],blk:[.7,1.7],tpm:[.9,2.2],to:[1,2.2],fg:[.46,.52],ft:[.72,.86],tp:[.33,.38],ftr:.26},
+  TD:{pos:'SF',pts:[6,14],reb:[3,5.5],ast:[1,2.6],stl:[.9,1.8],blk:[.3,.9],tpm:[1.3,2.9],to:[.5,1.3],fg:[.42,.47],ft:[.75,.88],tp:[.36,.41],ftr:.16}
+};
+const STATS=['min','pts','reb','ast','stl','blk','tpm','tpa','to','fgm','fga','ftm','fta'];
+function finish(L,ftr){
+  L.tpa=L.tpm/L.tpp; L.fta=L.pts*ftr; L.ftm=L.fta*L.ftp;
+  L.fgm=Math.max((L.pts-L.tpm-L.ftm)/2,L.tpm+0.6); L.fga=L.fgm/L.fgp;
+  L.pts=2*L.fgm+L.tpm+L.ftm; return L;
+}
+function makeLine(A,q){
+  const s=r=>Math.max(0,lerp(r[0],r[1],clamp(q*(0.85+0.3*rnd()),0,1)));
+  const L={min:14+22*q,pts:s(A.pts),reb:s(A.reb),ast:s(A.ast),stl:s(A.stl),blk:s(A.blk),tpm:s(A.tpm),to:s(A.to)};
+  L.fgp=lerp(A.fg[0],A.fg[1],rnd()); L.ftp=lerp(A.ft[0],A.ft[1],rnd()); L.tpp=lerp(A.tp[0],A.tp[1],rnd());
+  return finish(L,A.ftr);
+}
+function perturb(T,A,scale,minScale,pctSd){
+  const R={};['pts','reb','ast','stl','blk','tpm','to'].forEach(k=>R[k]=Math.max(0,T[k]*scale*(1+g()*0.15)));
+  R.min=T.min*minScale; R.fgp=clamp(T.fgp+g()*pctSd,.3,.75); R.ftp=clamp(T.ftp+g()*pctSd*1.4,.4,.98); R.tpp=clamp(T.tpp+g()*pctSd*1.6,.15,.55);
+  return finish(R,A.ftr);
+}
+const FIRST=['Marcus','Devin','Jalen','Tyrese','Malik','Andre','Isaiah','Caleb','Darius','Xavier','Elijah','Jordan','Trey','Cameron','Miles','Quentin','Rashad','Terrence','Damon','Kendall','Brandon','Julian','Nolan','Aaron','Cole','Dante','Grant','Hassan','Ivan','Kofi','Mateo','Omari','Reggie','Silas','Tobias','Wes','Zion','Elias','Bennett','Felix'];
+const LAST=['Hale','Brooks','Okafor','Whitfield','Carver','Lindqvist','Mensah','Dorsey','Pruitt','Vance','Kessler','Abara','Holloway','Sutton','Reyes','Thorne','Bishop','Calloway','Doucet','Ellison','Fairley','Hargrove','Ibeh','Jansen','Kowal','Langford','Moreau','Nwosu','Oduya','Pell','Quarles','Rinaldi','Stroud','Tavares','Underwood','Vukovic','Wexler','Yancey','Achebe','Brandt','Castillo','Drummond-Lee','Ekwueme','Foley','Grier','Haskins','Iwu','Juarez','Kincaid','Lowry-Ames'];
+const archList=[].concat(Array(40).fill('PG'),Array(50).fill('W'),Array(40).fill('B'),Array(30).fill('SB'),Array(40).fill('TD'));
+const ROOKIE={}; Object.keys(ARCH).forEach(k=>{ROOKIE[k]=makeLine(ARCH[k],.28)});
+const BREAK_NOTES=['隊友受傷，接手先發','輪替調整，上場時間變多','教練改打小球陣容，固定先發'];
+const used=new Set();
+const PLAYERS=archList.map((arch,i)=>{
+  let name; do{name=FIRST[Math.floor(rnd()*FIRST.length)]+' '+LAST[Math.floor(rnd()*LAST.length)]}while(used.has(name)); used.add(name);
+  const A=ARCH[arch]; const q=Math.pow(rnd(),1.25);
+  const T=makeLine(A,q);
+  const p={id:i,name,arch,pos:A.pos,team:NBA[Math.floor(rnd()*30)],n:2+(rnd()<.6?1:0),status:'OK',tags:[]};
+  p.prior=perturb(T,A,1,1,.012); p.priorGames=50+Math.floor(rnd()*30);
+  const r=rnd();
+  if(q<.38&&r<.16){ p.recent=perturb(T,A,1.45+rnd()*.25,1.5+rnd()*.2,.05); p.tags.push('break'); p.note=BREAK_NOTES[Math.floor(rnd()*3)]; }
+  else if(r>.93){ p.recent=perturb(T,A,.68,.85,.05); p.tags.push('slump'); }
+  else p.recent=perturb(T,A,1+g()*.1,1+g()*.05,.05);
+  if(rnd()<.075&&!p.tags.includes('break')){ p.prior=null; p.priorGames=0; p.tags.push('rookie'); p.recent=perturb(makeLine(A,.2+rnd()*.5),A,1,1,.05); }
+  return p;
+});
+// injuries are real-world facts, so they apply in every league
+(function(){const ids=PLAYERS.map(p=>p.id).sort(()=>rnd()-.5);ids.slice(0,7).forEach(i=>PLAYERS[i].status='DTD');ids.slice(7,13).forEach(i=>PLAYERS[i].status='OUT')})();
+
+// ---------- leagues ----------
+const LEAGUES=[
+  {id:'l1',name:'週四夜賽聯盟',cats:['FG%','FT%','3P%','3PM','PTS','REB','AST','STL','BLK','TO'],slots:10,il:2,me:3,opp:8,addLimit:4,addsUsed:1,detected:'none',seed:11,
+   teamNames:['籃板工廠','夜貓快攻','禁區鐵門','三分雨季','板凳深度','抄截專賣','罰球線上','背靠背','空切大師','轉換進攻']},
+  {id:'l2',name:'大學室友盟',cats:['FG%','FT%','3PM','PTS','REB','AST','STL','BLK','TO','DD'],slots:10,il:2,me:6,opp:1,addLimit:5,addsUsed:3,detected:'none',seed:29,
+   teamNames:['宿舍五虎','期末不補考','學餐聯隊','社團幹部','通識必修','熬夜打球','雙十加工廠','室友別鬧','畢業旅行','實驗室']}
+];
+const draftScore=p=>{const b=p.prior||ROOKIE[p.arch];return b.pts+1.2*b.reb+1.5*b.ast+3*b.stl+3*b.blk+b.tpm-b.to};
+LEAGUES.forEach(L=>{
+  const r=mulberry32(L.seed); const gg=()=>gaussOf(r);
+  const order=PLAYERS.map(p=>({p,s:draftScore(p)+gg()*3.5})).sort((a,b)=>b.s-a.s).map(x=>x.p);
+  L.rosters=L.teamNames.map(()=>[]);
+  for(let pick=0;pick<130;pick++){const rd=Math.floor(pick/10),k=pick%10;L.rosters[rd%2?9-k:k].push(order[pick])}
+  L.rostered=L.rosters.flat();
+  const own=new Set(L.rostered.map(p=>p.id));
+  L.fa=PLAYERS.filter(p=>!own.has(p.id));
+  L.waiverIds=new Set(L.fa.slice().sort(()=>r()-.5).slice(0,7).map(p=>p.id)); // recently dropped
+  // Mon–Wed results already played this week
+  L.cur=L.rosters.map(roster=>{
+    const c={pts:0,reb:0,ast:0,stl:0,blk:0,tpm:0,tpa:0,to:0,fgm:0,fga:0,ftm:0,fta:0,dd:0};
+    for(let d=0;d<TODAY;d++){
+      const play=roster.filter(p=>p.status==='OK'&&SCHED[p.team].has(d)).sort((a,b)=>draftScore(b)-draftScore(a)).slice(0,L.slots);
+      play.forEach(p=>{
+        const t=p.recent;
+        ['pts','reb','ast','stl','blk','to'].forEach(k=>c[k]+=Math.max(0,Math.round(t[k]*(1+gg()*.35))));
+        const pair=(m,a)=>{const A=Math.max(0,Math.round(t[a]*(1+gg()*.25)));const pc=t[m]/t[a]||0;const M=clamp(Math.round(A*pc+gg()*Math.sqrt(A*pc*(1-pc))),0,A);c[a]+=A;c[m]+=M;return M};
+        const tpm=pair('tpm','tpa'); pair('ftm','fta');
+        const A=Math.max(tpm,Math.round(t.fga*(1+gg()*.25)));const pc=t.fgm/t.fga;c.fga+=A;c.fgm+=clamp(Math.round(A*pc+gg()*Math.sqrt(A*pc*(1-pc))),tpm,A);
+        if(r()<ddProb(t))c.dd++;
+      });
+    }
+    return c;
+  });
+});
+
+// ---------- state ----------
+const DEFAULT_SET={waiver:'auto',days:2,budget:100};
+const state={tab:'overview',sort:'week',showAll:false,k:10,set:{l1:{...DEFAULT_SET},l2:{...DEFAULT_SET}}};
+try{const s=JSON.parse(localStorage.getItem('radar-v1')||'null');if(s){Object.assign(state,{tab:s.tab||state.tab,k:s.k||state.k});if(s.set)Object.keys(state.set).forEach(k=>Object.assign(state.set[k],s.set[k]||{}))}}catch(e){}
+function save(){try{localStorage.setItem('radar-v1',JSON.stringify({tab:state.tab,k:state.k,set:state.set}))}catch(e){}}
+const waiverMode=L=>state.set[L.id].waiver==='auto'?L.detected:state.set[L.id].waiver;
+const WAIVER_LABEL={none:'無 waiver（先搶先贏）',rolling:'順位制 waiver',faab:'FAAB 競標'};
+
+// ---------- engine ----------
+function p10(m){const sd=0.38*m+1.2;return 1-Phi((9.5-m)/sd)}
+function ddProb(b){const a=p10(b.pts),c=p10(b.reb),e=p10(b.ast);return a*c+a*e+c*e-2*a*c*e}
+let bcache=new Map();
+function B(p){
+  if(bcache.has(p.id))return bcache.get(p.id);
+  const pr=p.prior||ROOKIE[p.arch]; const w=p.n/(p.n+state.k); const b={w};
+  STATS.forEach(s=>b[s]=pr[s]*(1-w)+p.recent[s]*w); b.dd=ddProb(b);
+  bcache.set(p.id,b); return b;
+}
+function resetCaches(){bcache=new Map();LEAGUES.forEach(L=>{delete L._pool;delete L._val;delete L._opp;delete L._fa;delete L._str})}
+function contrib(C,b,st){if(C.kind==='ratio')return b[C.a]?(b[C.m]/b[C.a]-st.pct)*b[C.a]:0;return C.low?-b[C.s]:b[C.s]}
+function pool(L){
+  if(L._pool)return L._pool; const st={};
+  L.cats.forEach(c=>{const C=CAT[c];const s={};
+    if(C.kind==='ratio'){let M=0,A=0;L.rostered.forEach(p=>{const b=B(p);M+=b[C.m];A+=b[C.a]});s.pct=M/A}
+    const xs=L.rostered.map(p=>contrib(C,B(p),s));s.mean=avg(xs);s.sd=Math.sqrt(avg(xs.map(x=>(x-s.mean)**2)))||1;st[c]=s});
+  return L._pool=st;
+}
+function zOf(L,p,c){const st=pool(L)[c];return(contrib(CAT[c],B(p),st)-st.mean)/st.sd}
+function val(L,p){L._val=L._val||new Map();if(!L._val.has(p.id))L._val.set(p.id,L.cats.reduce((s,c)=>s+zOf(L,p,c),0));return L._val.get(p.id)}
+function varpg(s,m){if(s==='pts')return(0.32*m)**2+m*.3;if(s==='reb'||s==='ast')return(0.3*m)**2+m*.6;if(s==='dd')return m*(1-m);return m*1.1+(0.2*m)**2}
+const COUNT_KEYS=['pts','reb','ast','stl','blk','tpm','to','dd'];
+function teamWeek(roster,L,avail){
+  const m={pts:0,reb:0,ast:0,stl:0,blk:0,tpm:0,to:0,dd:0,fgm:0,fga:0,ftm:0,fta:0,tpa:0};
+  const v={pts:0,reb:0,ast:0,stl:0,blk:0,tpm:0,to:0,dd:0,fgm:0,ftm:0,tpm_r:0};
+  const days=[];
+  for(let d=TODAY;d<7;d++){
+    const playing=roster.filter(p=>p.status!=='OUT'&&SCHED[p.team].has(d)&&d>=((avail&&avail.get(p.id))??TODAY)).sort((a,b)=>val(L,b)-val(L,a));
+    const act=playing.slice(0,L.slots);
+    days.push({d,playing:playing.length,benched:playing.slice(L.slots)});
+    act.forEach(p=>{const b=B(p);const f=p.status==='DTD'?0.6:1;
+      COUNT_KEYS.forEach(s=>{m[s]+=b[s]*f;v[s]+=varpg(s,b[s])*f});
+      [['fgm','fga','fgm'],['ftm','fta','ftm'],['tpm','tpa','tpm_r']].forEach(([mk,ak,vk])=>{if(mk!=='tpm')m[mk]+=b[mk]*f;m[ak]+=b[ak]*f;const pc=b[ak]?b[mk]/b[ak]:0;v[vk]+=b[ak]*f*pc*(1-pc)});
+    });
+  }
+  return {m,v,days};
+}
+function outcome(C,cur,w){
+  if(C.kind==='ratio'){const A=cur[C.a]+w.m[C.a],M=cur[C.m]+w.m[C.m];return{mean:A?M/A:0,var:A?w.v[C.vk]/(A*A):0,now:cur[C.a]?cur[C.m]/cur[C.a]:null}}
+  return{mean:cur[C.s]+w.m[C.s],var:w.v[C.s],now:cur[C.s]};
+}
+function evalCats(L,wMe,wOp){
+  const cMe=L.cur[L.me],cOp=L.cur[L.opp];
+  return L.cats.map(c=>{const C=CAT[c];const a=outcome(C,cMe,wMe),b=outcome(C,cOp,wOp);
+    let D=C.low?b.mean-a.mean:a.mean-b.mean;const sd=Math.sqrt(a.var+b.var);
+    const p=sd<1e-9?(D>1e-9?1:D<-1e-9?0:.5):Phi(D/sd);return{c,me:a,op:b,p}});
+}
+function majority(ps){let dist=[1];ps.forEach(p=>{const nd=new Array(dist.length+1).fill(0);dist.forEach((x,i)=>{nd[i]+=x*(1-p);nd[i+1]+=x*p});dist=nd});const n=ps.length;let w=0;dist.forEach((x,i)=>{if(i*2>n)w+=x;else if(i*2===n)w+=x*.5});return w}
+const opp=L=>L._opp||(L._opp=teamWeek(L.rosters[L.opp],L));
+function availDay(L,f){const mode=waiverMode(L);return mode!=='none'&&L.waiverIds.has(f.id)?TODAY+state.set[L.id].days:TODAY}
+function gamesFrom(f,from){let n=0;for(let d=Math.max(from,TODAY);d<7;d++)if(SCHED[f.team].has(d))n++;return n}
+function analyze(L){
+  if(L._fa)return L._fa;
+  const mine=L.rosters[L.me];const base=teamWeek(mine,L);const cats=evalCats(L,base,opp(L));
+  const E0=cats.reduce((s,x)=>s+x.p,0);
+  const drops=mine.filter(p=>p.status!=='OUT').sort((a,b)=>val(L,a)-val(L,b)).slice(0,3);
+  const list=L.fa.filter(f=>f.status!=='OUT').map(f=>{
+    const day=availDay(L,f);let best=null;
+    drops.forEach(d=>{const w=teamWeek(mine.filter(p=>p!==d).concat(f),L,new Map([[f.id,day]]));const cs=evalCats(L,w,opp(L));const E=cs.reduce((s,x)=>s+x.p,0);if(!best||E>best.E)best={E,d,cs}});
+    const dP={};best.cs.forEach((x,i)=>dP[x.c]=x.p-cats[i].p);
+    return{f,day,games:gamesFrom(f,day),dW:best.E-E0,drop:best.d,dP,ros:val(L,f)-val(L,best.d)};
+  });
+  return L._fa={base,cats,E0,win:majority(cats.map(x=>x.p)),list,drops};
+}
+function strength(L){
+  if(L._str)return L._str;
+  const tv=L.rosters.map(ro=>{const t={pts:0,reb:0,ast:0,stl:0,blk:0,tpm:0,tpa:0,to:0,fgm:0,fga:0,ftm:0,fta:0,dd:0};
+    ro.filter(p=>p.status!=='OUT').forEach(p=>{const b=B(p);const f=p.status==='DTD'?.8:1;Object.keys(t).forEach(k=>t[k]+=b[k]*f)});
+    const o={};L.cats.forEach(c=>{const C=CAT[c];o[c]=C.kind==='ratio'?t[C.m]/t[C.a]:t[C.s]});return o});
+  const ranks={};L.cats.forEach(c=>{const C=CAT[c];const mv=tv[L.me][c];ranks[c]=1+tv.filter((o,i)=>i!==L.me&&(C.low?o[c]<mv:o[c]>mv)).length});
+  return L._str={tv,ranks};
+}
+
+// ---------- formatting ----------
+const fmtPct=x=>x==null?'—':x.toFixed(3).replace(/^0/,'');
+function fmtTotal(c,x){return CAT[c].kind==='ratio'?fmtPct(x):x==null?'—':Math.round(x)}
+function fmtPer(c,b){const C=CAT[c];if(C.kind==='ratio')return fmtPct(b[C.m]/b[C.a]);if(C.kind==='thresh')return Math.round(b.dd*100)+'%';return b[C.s].toFixed(1)}
+function pState(p){if(p>=.85)return['穩贏','c-win','bg-win'];if(p>=.6)return['領先','c-win','bg-win'];if(p>.4)return['拉鋸','c-mid','bg-mid'];if(p>.15)return['落後','c-loss','bg-loss'];return['難追','c-loss','bg-loss']}
+const sign=x=>(x>=0?'+':'−')+Math.abs(x).toFixed(2);
+const esc=s=>String(s).replace(/[&<>"]/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[ch]));
+function statusChip(p,L){
+  let h='';if(p.status==='DTD')h+='<span class="chip c-warn">DTD 出賽成疑</span>';if(p.status==='OUT')h+='<span class="chip c-loss">OUT</span>';
+  if(p.tags.includes('break'))h+='<span class="chip c-win">角色變重</span>';if(p.tags.includes('rookie'))h+='<span class="chip c-plain">新秀</span>';if(p.tags.includes('slump'))h+='<span class="chip c-plain">手感低迷</span>';
+  if(L&&waiverMode(L)!=='none'&&L.waiverIds.has(p.id))h+='<span class="chip c-warn">W 在 waiver 中</span>';
+  return h;
+}
+
+// ---------- views ----------
+function scoreNow(L){let w=0,l=0,t=0;const cMe=L.cur[L.me],cOp=L.cur[L.opp];L.cats.forEach(c=>{const C=CAT[c];const a=outcome(C,cMe,{m:new Proxy({},{get:()=>0}),v:{}}).now,b=outcome(C,cOp,{m:new Proxy({},{get:()=>0}),v:{}}).now;if(a==null||b==null||Math.abs(a-b)<1e-9)t++;else if(C.low?a<b:a>b)w++;else l++});return[w,l,t]}
+function weekLabel(){return`第 1 週 · ${DAYS[0][0]}–${DAYS[6][0]} · 今天 ${DAYS[TODAY][0]}（${DAYS[TODAY][1]}）`}
+
+function renderTabs(){
+  const tabs=[['overview','總覽']].concat(LEAGUES.map(L=>[L.id,L.name]));
+  document.getElementById('tabs').innerHTML=tabs.map(([id,n])=>`<button class="tab" role="tab" id="tab-${id}" data-act="tab" data-id="${id}" aria-selected="${state.tab===id}">${esc(n)}</button>`).join('');
+}
+
+function renderOverview(){
+  const cards=LEAGUES.map(L=>{
+    const A=analyze(L);const exp=A.E0;const n=L.cats.length;const top=A.list.slice().sort((a,b)=>b.dW-a.dW).slice(0,3);
+    const mine=L.rosters[L.me];const hurt=mine.filter(p=>p.status!=='OK');
+    const waste=A.base.days.filter(d=>d.playing>L.slots);const open=A.base.days.filter(d=>d.playing<L.slots);
+    const close=A.cats.filter(x=>x.p>.3&&x.p<.7).map(x=>x.c);
+    const [w,l,t]=scoreNow(L);
+    return`<section class="card">
+      <h2>${esc(L.name)}</h2>
+      <div class="sub" style="margin:0">${esc(L.teamNames[L.me])} vs ${esc(L.teamNames[L.opp])} · ${n} 類別 · ${WAIVER_LABEL[waiverMode(L)]}</div>
+      <div class="stat">
+        <div><span>目前比分</span><b>${w}–${l}–${t}</b></div>
+        <div><span>預估最終</span><b>${exp.toFixed(1)}–${(n-exp).toFixed(1)}</b></div>
+        <div><span>本週勝率</span><b class="${A.win>=.5?'pos':'neg'}">${Math.round(A.win*100)}%</b></div>
+      </div>
+      <div><div class="flabel" style="font-size:12.5px;font-weight:500;margin-bottom:4px">拉鋸中的類別</div><div class="cats">${close.length?close.map(c=>`<span class="chip c-mid">${c}</span>`).join(''):'<span class="chip c-plain">沒有，勝負大致底定</span>'}</div></div>
+      <div><div style="font-size:12.5px;font-weight:500;margin-bottom:4px">本週最值得撿</div><ul class="list">${top.map(x=>`<li><b>${esc(x.f.name)}</b><span class="chip c-win">多贏 ${x.dW.toFixed(2)} 類</span><span style="color:var(--muted);font-size:12px">剩 ${x.games} 場</span></li>`).join('')}</ul></div>
+      <div><div style="font-size:12.5px;font-weight:500;margin-bottom:4px">提醒</div><ul class="list">
+        ${hurt.map(p=>`<li>${statusChip(p)}<span>${esc(p.name)}${p.status==='OUT'?'：移到 IL 可以空出一個名額':'：出賽前再確認一次'}</span></li>`).join('')}
+        ${waste.map(d=>`<li><span class="chip c-loss">浪費 ${d.playing-L.slots} 場</span><span>${DAYS[d.d][0]}（${DAYS[d.d][1]}）有 ${d.playing} 人出賽，只有 ${L.slots} 個先發位置</span></li>`).join('')}
+        ${open.length?`<li><span class="chip c-mid">空位</span><span>${open.map(d=>DAYS[d.d][1]).join('、')} 先發沒排滿，可以撿人串流</span></li>`:''}
+        <li><span class="chip c-plain">換人額度</span><span>本週還能換 ${L.addLimit-L.addsUsed} 次（上限 ${L.addLimit}）</span></li>
+      </ul></div>
+      <button class="open" data-act="tab" data-id="${L.id}">打開${esc(L.name)}</button>
+    </section>`;
+  }).join('');
+  // cross-league
+  const own=LEAGUES.map(L=>new Set(L.rosters[L.me].map(p=>p.id)));
+  const both=PLAYERS.filter(p=>own.every(s=>s.has(p.id)));
+  const faTop=LEAGUES.map(L=>new Set(analyze(L).list.slice().sort((a,b)=>b.ros-a.ros).slice(0,10).map(x=>x.f.id)));
+  const hotBoth=PLAYERS.filter(p=>faTop.every(s=>s.has(p.id)));
+  return`<div class="ov">${cards}</div>
+  <section class="card"><h2>跨聯盟</h2><p class="sub">同一個球員的傷病或角色變化，會同時影響你所有聯盟</p>
+    <div class="grid2">
+      <div><div style="font-size:12.5px;font-weight:500;margin-bottom:6px">兩個聯盟都在你隊上</div><ul class="list">${both.length?both.map(p=>`<li><b>${esc(p.name)}</b><span style="color:var(--muted);font-size:12px">${p.team} · ${p.pos}</span>${statusChip(p)}</li>`).join(''):'<li style="color:var(--muted)">沒有重複的球員</li>'}</ul></div>
+      <div><div style="font-size:12.5px;font-weight:500;margin-bottom:6px">兩個聯盟的自由市場都排前 10</div><ul class="list">${hotBoth.length?hotBoth.map(p=>`<li><b>${esc(p.name)}</b><span style="color:var(--muted);font-size:12px">${p.team} · ${p.pos}</span>${statusChip(p)}</li>`).join(''):'<li style="color:var(--muted)">目前沒有重疊</li>'}</ul></div>
+    </div>
+  </section>`;
+}
+
+function renderLeague(L){
+  const A=analyze(L);const S=strength(L);const n=L.cats.length;const [w,l,t]=scoreNow(L);const mode=waiverMode(L);const set=state.set[L.id];
+  const rows=A.cats.map(x=>{const [lab,chip,bg]=pState(x.p);return`<tr>
+    <td class="cat">${x.c}</td>
+    <td class="now num">${fmtTotal(x.c,x.me.now)}</td><td class="now num">${fmtTotal(x.c,x.op.now)}</td>
+    <td class="num"><b>${fmtTotal(x.c,x.me.mean)}</b></td><td class="num">${fmtTotal(x.c,x.op.mean)}</td>
+    <td><span class="pbar"><span class="num">${Math.round(x.p*100)}%</span><span class="track"><span class="fill ${bg}" style="display:block;width:${Math.round(x.p*100)}%"></span></span><span class="chip ${chip}">${lab}</span></span></td></tr>`}).join('');
+  const T=L.teamNames.length;
+  const rk=L.cats.map(c=>{const r=S.ranks[c];const cls=r<=3?'bg-win':r>=T-2?'bg-loss':'bg-mid';return`<div class="rank"><span class="lab">${c}</span><span class="bar"><div class="${cls}" style="width:${Math.round((T-r+1)/T*100)}%"></div></span><span class="r">第 <b>${r}</b> / ${T}</span></div>`}).join('');
+  const weak=L.cats.filter(c=>S.ranks[c]>=T-3).sort((a,b)=>S.ranks[b]-S.ranks[a]);
+  const strong=L.cats.filter(c=>S.ranks[c]<=2);
+  const punt=weak.filter(c=>S.ranks[c]===T);
+  // free agents
+  let list=A.list.slice();
+  if(state.sort==='week')list.sort((a,b)=>b.dW-a.dW||b.ros-a.ros);
+  else if(state.sort==='ros')list.sort((a,b)=>b.ros-a.ros);
+  else{const c=state.sort.slice(4);if(!L.cats.includes(c))state.sort='week';list.sort((a,b)=>(b.dP[c]||0)-(a.dP[c]||0)||b.dW-a.dW)}
+  const shown=state.showAll?list.slice(0,30):list.slice(0,10);
+  const faRows=shown.map((x,i)=>{
+    const b=B(x.f);const why=[];
+    const gains=Object.entries(x.dP).filter(([,v])=>v>.03).sort((a,b)=>b[1]-a[1]).slice(0,2);
+    if(gains.length)why.push('補 '+gains.map(([c,v])=>`${c}（勝率 +${Math.round(v*100)}%）`).join('、'));
+    const hurts=Object.entries(x.dP).filter(([,v])=>v<-.05).sort((a,b)=>a[1]-b[1]).slice(0,1);
+    if(hurts.length)why.push(`<span class="neg">會拉低 ${hurts[0][0]}（${Math.round(hurts[0][1]*100)}%）</span>`);
+    if(x.f.tags.includes('break'))why.push(`${esc(x.f.note)}：本季 ${x.f.recent.min.toFixed(0)} 分鐘（上季 ${x.f.prior.min.toFixed(0)}）`);
+    if(x.f.tags.includes('rookie'))why.push('新秀沒有往年數據，用同位置球員平均當起點');
+    if(x.day>TODAY)why.push(`在 waiver 中，${DAYS[Math.min(x.day,6)][0]} 之後才拿得到`);
+    if(!gains.length&&x.dW<.02)why.push(x.games?'這週排不進先發，對勝負幫助不大':'這週沒有比賽了');
+    const hold=x.ros>0.8?'<span class="chip c-win">值得長抱</span>':x.dW>.12?'<span class="chip c-mid">本週串流</span>':'';
+    const dots=DAYS.slice(TODAY).map((d,j)=>{const day=TODAY+j;const on=SCHED[x.f.team].has(day);return`<span class="${on?(day>=x.day?'on':'late'):''}"><i></i>${d[1]}</span>`}).join('');
+    const bid=mode==='faab'?`<br><span>建議出價 $${Math.max(1,Math.round(set.budget*clamp(x.ros,0,6)/40))}</span>`:'';
+    return`<li>
+      <span class="rk">${i+1}</span>
+      <div style="min-width:0">
+        <div class="nm">${esc(x.f.name)}<span class="meta">${x.f.team} · ${x.f.pos}</span>${statusChip(x.f,L)}${hold}</div>
+        <div class="line">${L.cats.map(c=>`${c} <b>${fmtPer(c,b)}</b>`).join(' · ')} · 近期占 ${Math.round(b.w*100)}%（${x.f.n} 場）</div>
+        <div class="why">${why.join('｜')}</div>
+        <div class="drop">建議丟：${esc(x.drop.name)}（${x.drop.team}）</div>
+      </div>
+      <div class="dots" title="剩下的比賽日">${dots}</div>
+      <div class="score"><b class="${x.dW>=0?'pos':'neg'}">${sign(x.dW)}</b><span>本週多贏類別</span>${bid}</div>
+      <div class="score ros"><b class="${x.ros>=0?'pos':'neg'}">${sign(x.ros)}</b><span>長期價值差</span></div>
+    </li>`}).join('');
+  const sortBtns=[['week','本週最能幫你贏'],['ros','長期價值']].map(([k,n])=>`<button class="seg" data-act="sort" data-k="${k}" aria-pressed="${state.sort===k}">${n}</button>`).join('')
+    +'<span class="lbl" style="margin-left:8px">依類別：</span>'+L.cats.map(c=>`<button class="seg cat" data-act="sort" data-k="cat:${c}" aria-pressed="${state.sort==='cat:'+c}">${c}</button>`).join('');
+  const days=DAYS.map((d,i)=>{
+    if(i<TODAY)return`<div class="day past"><div class="d">${d[0]} ${d[1]}</div><div class="n">—</div><span class="chip c-plain">已結束</span></div>`;
+    const x=A.base.days[i-TODAY];const diff=x.playing-L.slots;
+    const chip=diff>0?`<span class="chip c-loss">浪費 ${diff}</span>`:diff<0?`<span class="chip c-mid">空 ${-diff} 格</span>`:'<span class="chip c-win">剛好</span>';
+    return`<div class="day ${i===TODAY?'today':''}"><div class="d">${d[0]} ${d[1]}</div><div class="n">${x.playing}<span style="font-size:13px;color:var(--muted)">/${L.slots}</span></div>${chip}</div>`}).join('');
+  const benched=A.base.days.filter(x=>x.benched.length).map(x=>`${DAYS[x.d][1]}：${x.benched.map(p=>esc(p.name)).join('、')}`);
+  const sample=Math.round(3/(3+state.k)*100);
+  return`
+  <section class="card summary">
+    <div class="vs"><span class="teams">${esc(L.teamNames[L.me])}<em>vs</em>${esc(L.teamNames[L.opp])}</span><span class="when">${weekLabel()}</span></div>
+    <div class="kpis">
+      <div class="kpi"><span>目前比分</span><b>${w}–${l}–${t}</b><i>贏–輸–平</i></div>
+      <div class="kpi"><span>預估最終</span><b>${A.E0.toFixed(1)}–${(n-A.E0).toFixed(1)}</b><i>${n} 個類別的期望值</i></div>
+      <div class="kpi"><span>本週勝率</span><b class="${A.win>=.5?'pos':'neg'}">${Math.round(A.win*100)}%</b><i>贏下過半類別的機率</i></div>
+      <div class="kpi"><span>本週換人</span><b>${L.addLimit-L.addsUsed} 次</b><i>上限 ${L.addLimit}，已用 ${L.addsUsed}</i></div>
+    </div>
+    ${mode==='none'?'<div class="tip"><b>這個聯盟沒有 waiver，先搶先贏。</b>有球員受傷、替補要升先發時，最先看到的人拿得到，所以之後的版本會把即時通知放在第一優先。</div>':''}
+  </section>
+  <div class="grid2">
+    <section class="card"><h2>本週對戰</h2><p class="sub">目前累計 + 剩下 ${7-TODAY} 天的預估。拉鋸的類別最值得補。</p>
+      <div class="scroll"><table><thead><tr><th>類別</th><th>我 目前</th><th>對手 目前</th><th>我 預估</th><th>對手 預估</th><th>我贏的機率</th></tr></thead><tbody>${rows}</tbody></table></div>
+    </section>
+    <section class="card"><h2>球隊強弱</h2><p class="sub">以單場平均跟聯盟 ${T} 隊比，第 1 名最強${L.cats.includes('TO')?'（TO 越少排名越前面）':''}</p>
+      <div class="ranks">${rk}</div>
+      <div class="advice">
+        ${weak.length?`<span>優先補強</span>${weak.filter(c=>!punt.includes(c)).map(c=>`<span class="chip c-loss">${c}</span>`).join('')||'<span class="chip c-plain">無</span>'}`:''}
+        ${punt.length?`<span>可考慮放棄</span>${punt.map(c=>`<span class="chip c-plain">${c}</span>`).join('')}`:''}
+        ${strong.length?`<span>優勢</span>${strong.map(c=>`<span class="chip c-win">${c}</span>`).join('')}`:''}
+      </div>
+    </section>
+  </div>
+  <section class="card"><h2>自由球員推薦</h2><p class="sub">每個人都實際放進你的陣容，跟最弱的 3 個人之一交換，重算這週每個類別的勝率。分數是「多贏幾個類別」的期望值。</p>
+    <div class="toolbar">${sortBtns}</div>
+    <ol class="fa">${faRows}</ol>
+    <button class="seg more" data-act="more">${state.showAll?'只看前 10 名':'看更多（前 30 名）'}</button>
+  </section>
+  <div class="grid2">
+    <section class="card"><h2>每日陣容</h2><p class="sub">每天有比賽的球員數 / 先發位置。浪費代表有人坐板凳，空格代表可以撿人串流。</p>
+      <div class="days">${days}</div>
+      ${benched.length?`<div class="benched">會坐板凳：${benched.join('；')}</div>`:''}
+    </section>
+    <section class="card"><h2>聯盟設定</h2><p class="sub">導入聯盟時自動讀取，可以手動修改</p>
+      <div class="form">
+        <div class="field"><span class="flabel">偵測到的計分類別（${n} 項）</span><div class="cats">${L.cats.map(c=>`<span class="catchip"><b>${c}</b>${kindLabel(CAT[c])}</span>`).join('')}</div></div>
+        <div class="field"><label for="waiver-${L.id}">Waiver 規則</label>
+          <div class="row"><select id="waiver-${L.id}" data-act="waiver" data-l="${L.id}">
+            <option value="auto" ${set.waiver==='auto'?'selected':''}>自動偵測（目前：${WAIVER_LABEL[L.detected]}）</option>
+            <option value="none" ${set.waiver==='none'?'selected':''}>${WAIVER_LABEL.none}</option>
+            <option value="rolling" ${set.waiver==='rolling'?'selected':''}>${WAIVER_LABEL.rolling}</option>
+            <option value="faab" ${set.waiver==='faab'?'selected':''}>${WAIVER_LABEL.faab}</option>
+          </select>
+          ${mode!=='none'?`<label for="days-${L.id}" style="font-size:12.5px">被丟球員要等</label><input type="number" id="days-${L.id}" min="1" max="3" value="${set.days}" data-act="days" data-l="${L.id}"><span style="font-size:12.5px">天</span>`:''}
+          ${mode==='faab'?`<label for="budget-${L.id}" style="font-size:12.5px">FAAB 預算 $</label><input type="number" id="budget-${L.id}" min="1" max="1000" value="${set.budget}" data-act="budget" data-l="${L.id}">`:''}
+          </div>
+          <span class="hint">${mode==='none'?'所有自由球員都能馬上撿。':'標示 W 的球員要等 waiver 結束才拿得到，推薦會扣掉這段時間的比賽。'}</span></div>
+        <div class="field"><label for="k-${L.id}">往年數據的分量：相當於 <b id="kv-${L.id}">${state.k}</b> 場</label>
+          <input type="range" id="k-${L.id}" min="1" max="30" value="${state.k}" data-act="k">
+          <span class="hint" id="kh-${L.id}">本季打了 3 場的球員，近期表現占 ${sample}%，往年占 ${100-sample}%。往右拉更相信往年，往左拉更相信最近。所有聯盟共用。</span></div>
+        <div class="field"><span class="flabel">其他規則</span><span class="hint">先發 ${L.slots} 個位置 · IL ${L.il} 格 · 每週換人上限 ${L.addLimit} 次</span></div>
+      </div>
+    </section>
+  </div>`;
+}
+
+function render(){
+  if(state.tab!=='overview'&&!LEAGUES.find(L=>L.id===state.tab))state.tab='overview';
+  renderTabs();
+  const L=LEAGUES.find(x=>x.id===state.tab);
+  document.getElementById('view').innerHTML=L?renderLeague(L):renderOverview();
+}
+
+document.addEventListener('click',e=>{
+  const el=e.target.closest('[data-act]');if(!el)return;const act=el.dataset.act;
+  if(act==='tab'){state.tab=el.dataset.id;state.showAll=false;save();render();window.scrollTo({top:0})}
+  else if(act==='sort'){state.sort=el.dataset.k;render()}
+  else if(act==='more'){state.showAll=!state.showAll;render()}
+});
+document.addEventListener('input',e=>{
+  const el=e.target;if(el.dataset.act!=='k')return;const k=+el.value;const s=Math.round(3/(3+k)*100);
+  const id=el.id.slice(2);document.getElementById('kv-'+id).textContent=k;
+  document.getElementById('kh-'+id).textContent=`本季打了 3 場的球員，近期表現占 ${s}%，往年占 ${100-s}%。往右拉更相信往年，往左拉更相信最近。所有聯盟共用。`;
+});
+document.addEventListener('change',e=>{
+  const el=e.target;const act=el.dataset.act;if(!act)return;
+  if(act==='k'){state.k=+el.value;resetCaches()}
+  else if(act==='waiver'){state.set[el.dataset.l].waiver=el.value;resetCaches()}
+  else if(act==='days'){state.set[el.dataset.l].days=clamp(+el.value||2,1,3);resetCaches()}
+  else if(act==='budget'){state.set[el.dataset.l].budget=clamp(+el.value||100,1,1000);resetCaches()}
+  else return;
+  save();render();
+});
+render();
+</script>

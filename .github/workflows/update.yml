@@ -1,0 +1,69 @@
+# 每 30 分鐘：從 Yahoo 同步聯盟 → 從 ESPN 抓最新逐場數據 → 重算每一隊 → 更新網頁
+# GitHub 的排程不保證準時，忙的時候可能晚幾分鐘到十幾分鐘。
+name: update
+
+on:
+  schedule:
+    - cron: "*/30 * * * *"
+  workflow_dispatch:        # Actions 頁面可以手動按「Run workflow」立刻更新
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      # 已經結束的比賽 box score 不會變，留著下次用，不用每次重抓整季
+      - uses: actions/cache@v4
+        with:
+          path: nba/espn_cache
+          key: espn-${{ github.run_id }}
+          restore-keys: espn-
+
+      # 金鑰放在 GitHub Secrets，只在執行時寫成檔案，不會出現在程式碼或網頁裡
+      - name: Yahoo 登入憑證
+        env:
+          YAHOO_CLIENT_ID: ${{ secrets.YAHOO_CLIENT_ID }}
+          YAHOO_CLIENT_SECRET: ${{ secrets.YAHOO_CLIENT_SECRET }}
+          YAHOO_REFRESH_TOKEN: ${{ secrets.YAHOO_REFRESH_TOKEN }}
+        run: |
+          printf 'YAHOO_CLIENT_ID=%s\nYAHOO_CLIENT_SECRET=%s\n' "$YAHOO_CLIENT_ID" "$YAHOO_CLIENT_SECRET" > .env
+          python3 -c "import json, os; json.dump({'refresh_token': os.environ['YAHOO_REFRESH_TOKEN'], 'expires_at': 0}, open('tokens.json', 'w'))"
+          chmod 600 .env tokens.json
+
+      - name: 同步 Yahoo 聯盟
+        run: python3 yahoo_sync.py
+
+      - name: 更新 NBA 數據
+        run: python3 nba_data.py
+
+      - name: 分析每一隊
+        run: python3 analyze.py --all --html
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v4

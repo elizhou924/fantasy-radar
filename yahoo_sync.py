@@ -1,0 +1,210 @@
+"""從 Yahoo 讀聯盟的最新狀態，寫成 leagues/yahoo_*.json 給 analyze.py 用。
+
+讀的東西：計分類別、先發位置數、換人上限、全聯盟陣容、本週對手和目前比分、
+自由球員前 100 名、傷兵狀態。每次跑都是當下最新的，不用手動維護。
+
+    python3 yahoo_sync.py              # 同步 LEAGUES 裡的聯盟
+    python3 yahoo_sync.py && python3 analyze.py --all --html
+"""
+import json
+import sys
+from datetime import datetime
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import yahoo_connect as Y  # noqa: E402
+
+# 要分析的聯盟。想加別的，把 league_key 加進來；python3 yahoo_connect.py 會列出你全部的聯盟
+LEAGUES = [
+    "478.l.51283",   # can i get a hoyya
+    "478.l.51284",   # 熊族俱樂部
+    # "478.l.64829",   # FTV籃球超級聯賽
+    # "478.l.226771",  # TACO TUESDAY
+]
+
+FA_COUNT = 100                         # 自由球員抓前幾名（Yahoo 一次最多給 25）
+OUT_STATUS = {"O", "INJ", "SUSP", "NA"}  # 這週確定不會上場
+IL_SLOTS = {"IL", "IL+"}               # 放在傷兵位置的人不能先發
+BENCH_SLOTS = {"BN"} | IL_SLOTS
+
+# Yahoo 球隊縮寫 → NBA 官方三碼（只列不一樣的）
+TEAM_ABBR = {"GS": "GSW", "NY": "NYK", "SA": "SAS", "NO": "NOP", "PHO": "PHX", "UTAH": "UTA", "WSH": "WAS"}
+
+# Yahoo stat_id → 分析程式用的欄位
+COUNT_IDS = {"10": "FG3M", "9": "FG3A", "12": "PTS", "15": "REB", "16": "AST",
+             "17": "STL", "18": "BLK", "19": "TOV", "27": "DD", "28": "TD"}
+PAIR_IDS = {"9004003": ("FGM", "FGA"), "9007006": ("FTM", "FTA")}
+
+LEAGUE_DIR = HERE / "leagues"
+
+
+def flat(node):
+    """把 Yahoo 拆成一堆小 dict 的物件攤平（同名欄位取第一個）。"""
+    out = {}
+    for d in Y.walk(node):
+        for k, v in d.items():
+            if not isinstance(v, (dict, list)) and k not in out:
+                out[k] = v
+    return out
+
+
+def players_in(node):
+    out = []
+    for x in Y.walk(node):
+        if "player" not in x or not isinstance(x["player"], list):
+            continue
+        p = x["player"]
+        meta = flat(p[0])
+        full = next((d["full"] for d in Y.walk(p[0]) if "full" in d), None)
+        slot = None
+        for d in Y.walk(p[1:]):
+            if "selected_position" in d:
+                slot = next((z["position"] for z in Y.walk(d["selected_position"]) if "position" in z), None)
+        status = meta.get("status")
+        out.append({"name": full, "team": meta.get("editorial_team_abbr"),
+                    "status": status if isinstance(status, str) else "",
+                    "slot": slot})
+    return out
+
+
+def team_stats(team_node):
+    raw = {}
+    for d in Y.walk(team_node):
+        if "stat" in d and isinstance(d["stat"], dict):
+            raw[str(d["stat"]["stat_id"])] = d["stat"].get("value")
+    out = {}
+    for sid, key in COUNT_IDS.items():
+        if sid in raw:
+            out[key] = num(raw[sid])
+    for sid, (made, att) in PAIR_IDS.items():
+        if sid in raw and raw[sid] and "/" in str(raw[sid]):
+            m, a = str(raw[sid]).split("/")
+            out[made], out[att] = num(m), num(a)
+    return out
+
+
+def num(v):
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return 0.0          # Yahoo 沒有數據時給 "-" 或空字串
+
+
+def sync(tok, key, my_team_key):
+    s = Y.api(tok, f"league/{key}/settings")
+    meta = Y.merged(s, "league")
+    settings = Y.merged(s, "settings")
+    stats = [d for d in Y.walk(s) if "stat_id" in d and "display_name" in d]
+    cats = [x["display_name"] for x in stats if str(x.get("is_only_display_stat", "0")) != "1"]
+    slots = sum(int(d.get("count", 0)) for d in Y.walk(s)
+                if "position" in d and "count" in d and d["position"] not in BENCH_SLOTS)
+    wtime = int(settings.get("waiver_time") or 0)
+    waiver = "faab" if str(settings.get("uses_faab", "0")) == "1" else ("none" if wtime == 0 else "rolling")
+
+    # 全聯盟陣容：球隊強弱排名要看每一隊
+    r = Y.api(tok, f"league/{key}/teams/roster")
+    names, teams, unavailable, questionable, nba_team = {}, {}, [], [], {}
+    for x in Y.walk(r):
+        if "team" not in x or not isinstance(x["team"], list):
+            continue
+        tmeta = flat(x["team"][0])
+        tname = tmeta["name"]
+        if tname in teams:                       # 隊名撞名時加上編號區分
+            tname = f"{tname} ({tmeta['team_key'].split('.')[-1]})"
+        names[tmeta["team_key"]] = tname
+        roster = players_in(x["team"][1:])
+        teams[tname] = [p["name"] for p in roster]
+        for p in roster:
+            nba_team[p["name"]] = p["team"]
+            if p["status"] in OUT_STATUS or p["slot"] in IL_SLOTS:
+                unavailable.append(p["name"])
+            elif p["status"]:
+                questionable.append(f"{p['name']}（{p['status']}）")
+
+    # 本週對戰：全聯盟每一場都存，網頁上每一隊都能看自己的分析
+    sb = Y.api(tok, f"league/{key}/scoreboard")
+    mine, matchups = None, []
+    for x in Y.walk(sb):
+        if "matchup" in x and isinstance(x["matchup"], dict):
+            m = x["matchup"]
+            sides = [t["team"] for t in Y.walk(m) if "team" in t and isinstance(t["team"], list)]
+            keys = [flat(t[0]).get("team_key") for t in sides]
+            if len(sides) == 2 and all(k in names for k in keys):
+                matchups.append({"a": names[keys[0]], "b": names[keys[1]],
+                                 "score_a": team_stats(sides[0]), "score_b": team_stats(sides[1])})
+            if my_team_key in keys and mine is None:
+                mine = (m, sides, keys)
+    if not mine:
+        sys.exit(f"{meta.get('name')}：這週找不到你的對戰（可能是季後賽輪空）")
+    m, sides, keys = mine
+    me_i = keys.index(my_team_key)
+    opp_key = keys[1 - me_i]
+
+    # 自由球員（Yahoo 排名前 N），傷兵直接排除
+    fas = []
+    for start in range(0, FA_COUNT, 25):
+        page = players_in(Y.api(tok, f"league/{key}/players;status=A;sort=AR;start={start};count=25"))
+        if not page:
+            break
+        fas.extend(page)
+    free = [p["name"] for p in fas if p["status"] not in OUT_STATUS]
+    for p in fas:
+        nba_team[p["name"]] = p["team"]
+    # 球員目前在哪一隊以 Yahoo 為準：被交易後還沒上場的人，NBA 數據裡還是舊球隊
+    nba_team = {n: TEAM_ABBR.get(t.upper(), t.upper()) for n, t in nba_team.items() if t}
+
+    cfg = {
+        "_source": "yahoo",
+        "_synced": datetime.now().isoformat(timespec="seconds"),
+        "_league_key": key,
+        "name": meta.get("name"),
+        "categories": cats,
+        "roster_slots": slots,
+        "weekly_adds": int(settings["max_weekly_adds"]) if settings.get("max_weekly_adds") else None,
+        "waiver": waiver,
+        "waiver_days": wtime,
+        "recently_dropped": [],
+        "week_start": m.get("week_start"),
+        "week_end": m.get("week_end"),
+        "my_team": names[my_team_key],
+        "opponent": names[opp_key],
+        "teams": teams,
+        "free_agents": free,
+        "unavailable": sorted(set(unavailable)),
+        "questionable": questionable,
+        "current_score": {"mine": team_stats(sides[me_i]), "opponent": team_stats(sides[1 - me_i])},
+        "matchups": matchups,
+        "player_teams": nba_team,
+    }
+    path = LEAGUE_DIR / f"yahoo_{key.split('.')[-1]}.json"
+    path.write_text(json.dumps(cfg, ensure_ascii=False, indent=1), encoding="utf-8")
+
+    print(f"■ {cfg['name']}　{cfg['my_team']} vs {cfg['opponent']}")
+    print(f"  對戰 {cfg['week_start']} ~ {cfg['week_end']}　{len(matchups)} 場對戰　{len(teams)} 隊陣容　"
+          f"自由球員 {len(free)} 人（另有 {len(fas) - len(free)} 位傷兵排除）")
+    print(f"  傷兵不計入 {len(cfg['unavailable'])} 人　出賽存疑 {len(questionable)} 人")
+    print(f"  → {path.relative_to(HERE)}\n")
+
+
+def main():
+    cid, secret = Y.load_keys()
+    tok = Y.get_token(cid, secret)
+    LEAGUE_DIR.mkdir(exist_ok=True)
+
+    mine = Y.api(tok, "users;use_login=1/games;game_keys=nba/teams")
+    my_team = {}
+    for d in Y.walk(mine):
+        if "team_key" in d:
+            my_team[d["team_key"].rsplit(".t.", 1)[0]] = d["team_key"]
+
+    for key in LEAGUES:
+        if key not in my_team:
+            print(f"跳過 {key}：你在這個聯盟沒有球隊")
+            continue
+        sync(tok, key, my_team[key])
+    print("完成。接著跑：python3 analyze.py --all --html")
+
+
+if __name__ == "__main__":
+    main()

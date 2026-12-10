@@ -1,0 +1,307 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>補強雷達</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Noto+Sans+TC:wght@400;500;700&display=swap">
+<style>
+:root{
+  --bg:#F2F4F8; --surface:#fff; --surface-2:#F7F8FB; --ink:#131A2A; --muted:#5A6477; --line:#DCE1EA;
+  --accent:#2B4FE0; --accent-soft:#E7ECFE; --win:#11804F; --win-soft:#E2F4EB; --loss:#C2343C;
+  --loss-soft:#FBE7E8; --warn:#9A6412; --warn-soft:#FBF0DC;
+  --display:"Barlow Condensed","Arial Narrow",sans-serif;
+  --body:"Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#0C111B; --surface:#141B29; --surface-2:#1A2232; --ink:#E7EBF3; --muted:#95A1B6; --line:#273145;
+  --accent:#84A0FF; --accent-soft:#1D2A50; --win:#43C98D; --win-soft:#12301F; --loss:#F26B71;
+  --loss-soft:#3A1A1D; --warn:#E5B04F; --warn-soft:#362A12; color-scheme:dark;}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--body);font-size:14px;line-height:1.55}
+.wrap{max-width:1180px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));
+  padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:20px 48px;display:grid;gap:18px}
+h1{font-family:var(--display);font-size:30px;margin:0;letter-spacing:.02em;line-height:1}
+h1 small{font-family:var(--body);font-size:13px;font-weight:500;color:var(--muted);margin-left:8px}
+header.top{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px 16px}
+.stamp{margin-left:auto;font-size:12px;color:var(--muted)}
+nav{display:flex;gap:4px;border-bottom:1px solid var(--line);overflow-x:auto}
+.tab{font-family:var(--display);appearance:none;border:0;background:none;color:var(--muted);
+  font-size:18px;font-weight:600;padding:8px 14px 10px;cursor:pointer;border-bottom:3px solid transparent;
+  margin-bottom:-1px;white-space:nowrap}
+.tab[aria-selected="true"]{color:var(--ink);border-bottom-color:var(--accent)}
+button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:16px 18px;min-width:0}
+.card h2{font-size:16px;margin:0 0 4px;font-weight:700}
+.sub{color:var(--muted);font-size:12.5px;margin:0 0 12px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+@media (max-width:860px){.grid2{grid-template-columns:1fr}}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.kpi{background:var(--surface-2);border:1px solid var(--line);border-radius:8px;padding:10px 12px}
+.kpi span{font-size:12px;color:var(--muted);display:block}
+.kpi b{font-family:var(--display);font-size:26px;line-height:1.1;display:block}
+.kpi i{font-style:normal;font-size:12px;color:var(--muted)}
+.vs{font-size:20px;font-weight:700;margin-bottom:10px}
+.vs em{font-style:normal;color:var(--muted);font-weight:500;font-size:15px;margin:0 6px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th,td{padding:7px 8px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}
+th{font-size:11.5px;color:var(--muted);font-weight:500}
+th:first-child,td:first-child{text-align:left}
+td.cat{font-family:var(--display);font-weight:700;font-size:15px}
+.num{font-variant-numeric:tabular-nums}
+.muted{color:var(--muted)}
+.pbar{display:inline-flex;align-items:center;gap:8px;justify-content:flex-end}
+.track{width:70px;height:6px;border-radius:3px;background:var(--line);overflow:hidden}
+.fill{height:100%;display:block}
+.chip{display:inline-block;font-size:11.5px;padding:1px 8px;border-radius:999px;line-height:1.6}
+.c-win{background:var(--win-soft);color:var(--win)}
+.c-loss{background:var(--loss-soft);color:var(--loss)}
+.c-mid{background:var(--accent-soft);color:var(--accent)}
+.c-warn{background:var(--warn-soft);color:var(--warn)}
+.c-plain{background:var(--surface-2);color:var(--muted);border:1px solid var(--line)}
+.bg-win{background:var(--win)}.bg-loss{background:var(--loss)}.bg-mid{background:var(--accent)}
+.ranks{display:grid;gap:7px}
+.rank{display:grid;grid-template-columns:52px 1fr 84px;gap:10px;align-items:center;font-size:13px}
+.rank .lab{font-family:var(--display);font-weight:700;font-size:15px}
+.rank .bar{height:10px;background:var(--surface-2);border:1px solid var(--line);border-radius:5px;overflow:hidden}
+.rank .bar div{height:100%}
+.rank .r{text-align:right;color:var(--muted)}
+.rank .r b{color:var(--ink);font-family:var(--display);font-size:15px}
+.advice{display:flex;flex-wrap:wrap;gap:6px 10px;margin-top:12px;font-size:13px;align-items:center}
+ol.fa{list-style:none;margin:0;padding:0}
+.fa li{display:grid;grid-template-columns:28px minmax(0,1fr) 96px 92px;gap:12px;align-items:center;
+  padding:12px 0;border-top:1px solid var(--line)}
+.fa li:first-child{border-top:0}
+.fa .rk{font-family:var(--display);font-weight:700;font-size:20px;color:var(--muted)}
+.fa .nm{font-weight:700;font-size:15px}
+.fa .nm span{font-weight:400;font-size:12.5px;color:var(--muted);margin-left:8px;white-space:nowrap;display:inline-block}
+.fa .why{font-size:12.5px;margin-top:3px}
+.fa .drop{font-size:12px;color:var(--muted);margin-top:2px}
+.score{text-align:right}
+.score b{font-family:var(--display);font-size:22px;display:block;line-height:1}
+.score span{font-size:11px;color:var(--muted)}
+.pos{color:var(--win)}.neg{color:var(--loss)}
+@media (max-width:700px){.fa li{grid-template-columns:24px minmax(0,1fr) 80px}.fa .score.v{display:none}}
+.days{display:grid;grid-template-columns:repeat(auto-fit,minmax(84px,1fr));gap:6px}
+.day{border:1px solid var(--line);border-radius:8px;padding:8px 6px;text-align:center;background:var(--surface-2)}
+.day .d{font-size:12px;color:var(--muted)}
+.day .n{font-family:var(--display);font-size:22px;line-height:1.2}
+.day .n i{font-style:normal;font-size:13px;color:var(--muted)}
+.warnbox{background:var(--warn-soft);color:var(--ink);border-radius:8px;padding:10px 12px;font-size:12.5px}
+.warnbox b{color:var(--warn)}
+footer{font-size:12px;color:var(--muted)}
+.picker{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;background:var(--surface);
+  border:1px solid var(--line);border-radius:10px;padding:10px 14px}
+.picker label{font-size:13px;color:var(--muted)}
+.picker select{font:inherit;font-size:15px;font-weight:700;color:var(--ink);background:var(--surface-2);
+  border:1px solid var(--line);border-radius:8px;padding:6px 10px;max-width:100%;min-width:0}
+.picker .me{font-size:12px;color:var(--muted)}
+.linkbtn{appearance:none;border:0;background:none;padding:0;font:inherit;color:var(--accent);cursor:pointer;
+  text-align:left;text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px}
+.wtl{display:flex;height:8px;border-radius:4px;overflow:hidden;background:var(--line);margin-top:6px}
+.wtl span{display:block;height:100%}
+.bg-tie{background:var(--muted)}
+.legend{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px;color:var(--muted);margin-top:6px}
+.mlist{display:grid;gap:2px}
+.mrow{display:grid;grid-template-columns:minmax(0,1fr) 92px minmax(0,1fr);gap:10px;align-items:center;
+  padding:9px 0;border-top:1px solid var(--line)}
+.mrow:first-child{border-top:0}
+.mrow .t{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mrow .t.b{text-align:right}
+.mrow .t .linkbtn{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:inline-block;vertical-align:bottom}
+.mrow.sel{background:var(--accent-soft);border-radius:8px;padding-inline:8px}
+.mrow .mid{text-align:center}
+.mrow .mid b{font-family:var(--display);font-size:20px;line-height:1}
+.mrow .mid .wtl{margin-top:4px}
+@media (max-width:560px){.mrow{grid-template-columns:minmax(0,1fr) 72px minmax(0,1fr)}}
+
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <h1>補強雷達<small>Yahoo 即時陣容 × NBA 逐場數據</small></h1>
+    <span class="stamp" id="stamp"></span>
+  </header>
+  <nav id="tabs" role="tablist" aria-label="聯盟"></nav>
+  <div class="picker">
+    <label for="team">看哪一隊</label>
+    <select id="team"></select>
+    <span class="me" id="me"></span>
+  </div>
+  <main id="view" style="display:grid;gap:18px"></main>
+  <footer>每場預估 = 上季與本季逐場數據依場數加權，再乘上出賽率；傷兵（Out、IL）不計入。勝率用剩餘賽程逐日排先發計算。網址可以存成書籤，下次直接打開你的隊伍。</footer>
+</div>
+<script>
+const DATA = __DATA__;
+const WD = "一二三四五六日";
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pct = x => x.toFixed(3).replace(/^0/, '');
+const store = {
+  get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} },
+};
+let li = 0, team = null;
+
+function fmt(L, cat, v) { return L.kinds[cat] === 'ratio' ? pct(v) : Math.round(v); }
+function state(p) {
+  if (p >= .85) return ['穩贏', 'c-win', 'bg-win'];
+  if (p >= .6) return ['領先', 'c-win', 'bg-win'];
+  if (p > .4) return ['拉鋸', 'c-mid', 'bg-mid'];
+  if (p > .15) return ['落後', 'c-loss', 'bg-loss'];
+  return ['難追', 'c-loss', 'bg-loss'];
+}
+function wtlBar(w) {
+  return `<div class="wtl" aria-hidden="true"><span class="bg-win" style="width:${w[0] * 100}%"></span>` +
+    `<span class="bg-tie" style="width:${w[1] * 100}%"></span><span class="bg-loss" style="width:${w[2] * 100}%"></span></div>`;
+}
+const teamBtn = name => `<button class="linkbtn" data-team="${esc(name)}">${esc(name)}</button>`;
+
+function readHash() {
+  const h = new URLSearchParams(location.hash.slice(1));
+  const i = DATA.leagues.findIndex(L => L.name === h.get('l'));
+  if (i >= 0) { li = i; const t = h.get('t'); if (t && DATA.leagues[i].teams[t]) team = t; }
+}
+function writeHash() {
+  const L = DATA.leagues[li];
+  history.replaceState(null, '', '#' + new URLSearchParams({ l: L.name, t: team }).toString());
+}
+// 只有從選單選的隊伍才記住；點隊名偷看對手不會改掉「我的隊伍」
+function choose(i, t, remember) {
+  li = i;
+  const L = DATA.leagues[li];
+  team = (t && L.teams[t]) ? t : (store.get('radar.team.' + L.name) || L.owner);
+  if (!L.teams[team]) team = L.owner in L.teams ? L.owner : Object.keys(L.teams)[0];
+  if (remember) store.set('radar.team.' + L.name, team);
+  writeHash();
+  render();
+}
+
+function render() {
+  const L = DATA.leagues[li], T = L.teams[team], n = L.cats.length;
+  document.getElementById('stamp').textContent = '更新於 ' + (L.synced || DATA.generated).replace('T', ' ').slice(0, 16);
+  document.getElementById('tabs').innerHTML = DATA.leagues.map((x, i) =>
+    `<button class="tab" role="tab" data-i="${i}" aria-selected="${i === li}">${esc(x.name)}</button>`).join('');
+  const names = Object.keys(L.teams).sort((a, b) => a.localeCompare(b, 'zh-Hant'));
+  const mine = store.get('radar.team.' + L.name);
+  document.getElementById('team').innerHTML = names.map(t =>
+    `<option value="${esc(t)}"${t === team ? ' selected' : ''}>${esc(t)}${t === mine ? '（我的隊伍）' : ''}</option>`).join('');
+  document.getElementById('me').textContent = `${L.teamCount} 隊 · 對戰 ${L.span[0].slice(5)} ~ ${L.span[1].slice(5)} · 先發 ${L.slots} 格 · 每週換人 ${L.weeklyAdds ?? '—'} 次`;
+
+  const rows = T.matchup.map(x => {
+    const [lab, chip, bg] = state(x.p);
+    return `<tr><td class="cat">${x.cat}</td>
+      <td class="num muted">${fmt(L, x.cat, x.mineNow)}</td>
+      <td class="num muted">${fmt(L, x.cat, x.theirsNow)}</td>
+      <td class="num"><b>${fmt(L, x.cat, x.mine)}</b></td>
+      <td class="num">${fmt(L, x.cat, x.theirs)}</td>
+      <td><span class="pbar"><span class="num">${Math.round(x.p * 100)}%</span>
+        <span class="track"><span class="fill ${bg}" style="width:${Math.round(x.p * 100)}%"></span></span>
+        <span class="chip ${chip}">${lab}</span></span></td></tr>`;
+  }).join('');
+
+  const rk = L.cats.map(c => {
+    const r = T.ranks[c], cls = !T.rankUseful ? 'bg-mid' : (r <= 3 ? 'bg-win' : (r >= T.teams - 2 ? 'bg-loss' : 'bg-mid'));
+    return `<div class="rank"><span class="lab">${c}</span>
+      <span class="bar"><div class="${cls}" style="width:${Math.round((T.teams - r + 1) / T.teams * 100)}%"></div></span>
+      <span class="r">第 <b>${r}</b> / ${T.teams}</span></div>`;
+  }).join('');
+
+  const weak = T.rankUseful ? L.cats.filter(c => T.ranks[c] >= T.teams - 2) : [];
+  const strong = T.rankUseful ? L.cats.filter(c => T.ranks[c] <= 2) : [];
+  const close = T.matchup.filter(x => x.p > .3 && x.p < .7).map(x => x.cat);
+  const ahead = T.matchup.filter(x => x.p >= .7).map(x => x.cat);
+  const behind = T.matchup.filter(x => x.p <= .3).map(x => x.cat);
+
+  const faRows = T.recs.map((r, i) => {
+    const g = Object.entries(r.per_cat).sort((a, b) => b[1] - a[1]);
+    const up = g.filter(([, v]) => v > .02).slice(0, 2).map(([c, v]) => `${c} 勝率+${Math.round(v * 100)}%`);
+    const dn = g.filter(([, v]) => v < -.03).slice(-1).map(([c, v]) => `<span class="neg">${c} 勝率${Math.round(v * 100)}%</span>`);
+    return `<li><span class="rk">${i + 1}</span>
+      <div style="min-width:0"><div class="nm">${esc(r.name)}<span>${r.team} · 剩 ${r.games} 場</span></div>
+        <div class="why">${up.concat(dn).join('｜') || '小幅補強'}</div>
+        <div class="drop">建議丟：${esc(r.drop)}</div></div>
+      <div class="score"><b class="${r.gain >= 0 ? 'pos' : 'neg'}">${r.gain >= 0 ? '+' : '−'}${Math.abs(r.gain).toFixed(2)}</b><span>本週多贏類別</span></div>
+      <div class="score v"><b class="${r.value >= 0 ? 'pos' : 'neg'}">${r.value >= 0 ? '+' : '−'}${Math.abs(r.value).toFixed(1)}</b><span>長期價值差</span></div></li>`;
+  }).join('');
+
+  const days = T.days.map(d => {
+    const diff = d.playing - L.slots;
+    const chip = d.playing === 0 ? '<span class="chip c-plain">沒比賽</span>'
+      : diff > 0 ? `<span class="chip c-loss">浪費 ${diff}</span>`
+      : diff < 0 ? `<span class="chip c-mid">空 ${-diff} 格</span>` : '<span class="chip c-win">剛好</span>';
+    const wd = WD[(new Date(d.day + 'T00:00:00').getDay() + 6) % 7];
+    return `<div class="day"><div class="d">${d.day.slice(5)} ${wd}</div>
+      <div class="n">${d.playing}<i>/${L.slots}</i></div>${chip}</div>`;
+  }).join('');
+
+  const tieNote = n % 2 === 0 ? `　平手 ${Math.round(T.wtl[1] * 100)}%` : '';
+  const out = (T.myOut.length || T.oppOut.length)
+    ? `<p class="sub">傷兵不計入：我方 ${esc(T.myOut.join('、') || '無')}｜對手 ${esc(T.oppOut.join('、') || '無')}</p>` : '';
+
+  const overview = L.matchups.map(m => {
+    const w = m.wtlA, sel = (m.a === team || m.b === team) ? ' sel' : '';
+    const mid = w ? `<b>${m.expA.toFixed(1)}–${(n - m.expA).toFixed(1)}</b>${wtlBar(w)}` : '—';
+    return `<div class="mrow${sel}"><span class="t">${teamBtn(m.a)}</span><span class="mid">${mid}</span><span class="t b">${teamBtn(m.b)}</span></div>`;
+  }).join('');
+
+  document.getElementById('view').innerHTML = `
+  <section class="card">
+    <div class="vs">${esc(T.myTeam)}<em>vs</em>${teamBtn(T.opponent)}</div>
+    <div class="kpis">
+      <div class="kpi"><span>預估最終</span><b>${T.expected.toFixed(1)}–${(n - T.expected).toFixed(1)}</b><i>${n} 個類別各自算勝負</i></div>
+      <div class="kpi"><span>贏下過半類別</span><b class="${T.wtl[0] >= T.wtl[2] ? 'pos' : 'neg'}">${Math.round(T.wtl[0] * 100)}%</b><i>輸過半 ${Math.round(T.wtl[2] * 100)}%${tieNote}</i>${wtlBar(T.wtl)}</div>
+      <div class="kpi"><span>領先 / 拉鋸 / 落後</span><b>${ahead.length} / ${close.length} / ${behind.length}</b><i>類別數</i></div>
+      <div class="kpi"><span>自由球員</span><b>${T.faCount}</b><i>${esc(T.faNote)}</i></div>
+    </div>
+    ${T.problems.length ? `<div class="warnbox" style="margin-top:12px"><b>有名字對不到，這些人沒被算進去：</b><br>${T.problems.map(esc).join('<br>')}</div>` : ''}
+  </section>
+  <div class="grid2">
+    <section class="card"><h2>本週對戰</h2>
+      <p class="sub">${L.span[0].slice(5)} ~ ${L.span[1].slice(5)}　目前比分來源：${esc(T.scoreSource)}</p>
+      ${out}
+      <div class="scroll"><table><thead><tr><th>類別</th><th>我 目前</th><th>對手 目前</th><th>我 預估</th><th>對手 預估</th><th>我贏的機率</th></tr></thead><tbody>${rows}</tbody></table></div>
+      <div class="advice">${close.length ? `<span>還搶得到</span>${close.map(c => `<span class="chip c-mid">${c}</span>`).join('')}` : '<span class="muted">沒有拉鋸的類別，勝負大致底定</span>'}</div>
+    </section>
+    <section class="card"><h2>球隊強弱</h2>
+      <p class="sub">${T.rankUseful ? `跟聯盟 ${T.teams} 隊比，第 1 名最強（看整季陣容，不只這週）` : `只有 ${T.teams} 隊的陣容，排名參考價值低`}</p>
+      <div class="ranks">${rk}</div>
+      <div class="advice">
+        ${weak.length ? `<span>優先補強</span>${weak.map(c => `<span class="chip c-loss">${c}</span>`).join('')}` : ''}
+        ${strong.length ? `<span>優勢</span>${strong.map(c => `<span class="chip c-win">${c}</span>`).join('')}` : ''}
+      </div>
+    </section>
+  </div>
+  <section class="card"><h2>自由球員推薦</h2>
+    <p class="sub">每個人都實際放進這隊、跟最弱的幾位之一交換，重算這週每個類別的勝率。名單是 Yahoo 上目前可以撿的人</p>
+    <ol class="fa">${faRows || '<li><span></span><span class="muted">這週剩下的天數沒有能幫上忙的自由球員</span></li>'}</ol>
+  </section>
+  <section class="card"><h2>每日陣容</h2>
+    <p class="sub">今天到對戰結束，每天有比賽的人數 / 先發格數。「空格」是可以用換人補場次的機會</p>
+    <div class="days">${days}</div>
+  </section>
+  <section class="card"><h2>本週全聯盟對戰</h2>
+    <p class="sub">中間是左邊那隊的預估類別勝負；點隊名看那一隊的分析</p>
+    <div class="legend"><span><span class="chip c-win">綠</span> 左隊贏過半</span><span><span class="chip c-plain">灰</span> 平手</span><span><span class="chip c-loss">紅</span> 右隊贏過半</span></div>
+    <div class="mlist" style="margin-top:8px">${overview}</div>
+  </section>`;
+}
+
+document.addEventListener('click', e => {
+  const tab = e.target.closest('.tab');
+  if (tab) { choose(+tab.dataset.i); window.scrollTo({ top: 0 }); return; }
+  const tb = e.target.closest('[data-team]');
+  if (tb) { choose(li, tb.dataset.team); window.scrollTo({ top: 0 }); }
+});
+document.getElementById('team').addEventListener('change', e => choose(li, e.target.value, true));
+window.addEventListener('hashchange', () => { readHash(); choose(li, team); });
+readHash();
+choose(li, team);
+</script>
+</body>
+</html>
