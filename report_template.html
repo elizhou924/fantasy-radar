@@ -397,7 +397,7 @@ footer .keys{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center}
       <span><span class="badge b-rd">R3</span> 選秀第幾輪</span>
       <span><span class="badge b-buy">BUY</span> 數據比身價好</span>
       <span><span class="badge b-sell">SELL</span> 身價比數據好</span></div>
-    <div>每場預估 = 上季與本季逐場數據依場數加權（本季最近兩週的比賽算兩倍），再乘上出賽率；▲ HOT / ▼ COLD = 最近兩週明顯比本季整體好或差（滑鼠移上去看細節）；BUY / SELL = 依這個聯盟的類別算出的數據排名，和 Yahoo 身價排名（季前＋本季）差很多，交易時適合買進或賣出；本週傷兵（O、IL）不計入。本週勝率用剩餘賽程逐日排先發計算；交易和長期補強看整季，用「對聯盟每一隊的對戰勝率」衡量。頭像來自 NBA 官方，比分來自 ESPN，陣容與傷病來自 Yahoo。</div>
+    <div>每場預估 = 上季與本季逐場數據依場數加權（本季最近兩週的比賽算兩倍），再乘上出賽率；▲ HOT / ▼ COLD = 最近兩週明顯比本季整體好或差（滑鼠移上去看細節）；BUY / SELL = 依這個聯盟的類別算出的數據排名，和身價排名（選秀順位＋Yahoo 季前排名）差很多，交易時適合買進或賣出；本週傷兵（O、IL）不計入。本週勝率用剩餘賽程逐日排先發計算；交易和長期補強看整季，用「對聯盟每一隊的對戰勝率」衡量。頭像來自 NBA 官方，比分來自 ESPN，陣容與傷病來自 Yahoo。</div>
   </footer>
 </div>
 <div class="toast" id="toast" role="status" hidden><span>有新資料了</span><button id="reload">立即更新</button></div>
@@ -549,19 +549,26 @@ function evalAdd(L, A, add, drop) {
 }
 const pp = x => (x >= 0 ? '+' : '−') + Math.abs(x * 100).toFixed(1);
 // ---- 交易價值：用「大家心中的身價」判斷對方會不會接受，不是用我們自己的數據模型
-// 身價排名 = 35% 這個聯盟的選秀順位 + 35% Yahoo 季前排名 + 30% 本季實際排名（沒被選的人，選秀那一項用季前排名代替）
-// 排名越前面身價越高（指數遞減，明星特別值錢）；Yahoo can't cut 名單上的人再加價 15%
-// 多人包：第二好的人只算 7 成、第三好的人 5 成，湊數的人幾乎不加分（對方還得丟人騰位置）
-function mktRank(L, n) {
+// 身價排名 = 35% 這個聯盟的選秀順位 + 35% Yahoo 季前排名 + 30% 這個聯盟類別的每場數據排名
+// 權重、曲線、多人包折數都是用兩個聯盟上季＋本季 54 筆成交的交易校正出來的（讓成交的交易兩邊身價最接近）
+// （朋友之間談交易最看「第幾輪選的」；沒被選的人，選秀那一項用季前排名代替。
+//   數據用每場平均，受傷少打的人不會被扣兩次，傷病另外用風險折價）
+// 排名越前面身價越高（指數遞減，比想像中平緩）；Yahoo can't cut 名單上的人再加價 15%
+// 多人包：第二好的人算 90%、第三好的人 80%（實際成交的交易裡，多拿到的好球員幾乎都要付全價）；湊數的人幾乎不加分
+function hypeRank(L, n) {   // 只看市場的部分：選秀 + 季前排名
   const r = (L.ranks || {})[n], N = Object.keys(L.ranks || {}).length || 200;
-  if (!r) return N + 20;
-  const or = r[0] || N + 20, ar = r[1] || N + 20, dr = (L.draft || {})[n];
-  return .35 * (dr ? dr[1] : or) + .35 * or + .3 * ar;
+  const or = r && r[0] ? r[0] : N + 20, dr = (L.draft || {})[n];
+  return (.35 * (dr ? dr[1] : or) + .35 * or) / .7;
+}
+function mktRank(L, n) {
+  if (!(L.ranks || {})[n]) return (Object.keys(L.ranks || {}).length || 200) + 20;
+  const sr = statRanks(L)[n] || hypeRank(L, n);
+  return .7 * hypeRank(L, n) + .3 * sr;
 }
 function mktVal(L, n) {
   if (L.ranks && Object.keys(L.ranks).length) {
     // 扣掉「先發邊緣」的身價：排名在全聯盟先發格數之後的人，跟自由球員差不多，拿來交易不加分
-    const curve = r => 100 * Math.exp(-(r - 1) / 50), edge = Object.keys(L.rosters).length * L.slots;
+    const curve = r => 100 * Math.exp(-(r - 1) / 120), edge = Object.keys(L.rosters).length * L.slots;
     return Math.max(0, curve(mktRank(L, n)) - curve(edge)) * riskInfo(L, n).f * (isCC(L, n) ? 1.15 : 1);
   }
   const p = M(L).pl[n];   // 沒有 Yahoo 排名時退回用數據價值
@@ -572,7 +579,7 @@ function riskInfo(L, n) {
   const p = M(L).pl[n];
   if (!p || p.dur == null) return { f: 1, tags: [] };
   const tags = [];
-  let f = .65 + .35 * Math.min(1, p.dur / .8);
+  let f = .8 + .2 * Math.min(1, p.dur / .8);
   if (p.dur < .6) tags.push(['傷病多', `上季 ${p.gp0} 場、本季 ${p.gp}/${p.tg} 場`]);
   if (p.minr < .8) { f *= Math.max(.7, p.minr); tags.push(['上場受限', `最近 5 場上場時間只有平常的 ${Math.round(p.minr * 100)}%`]); }
   return { f, tags };
@@ -604,7 +611,7 @@ function statRanks(L) {
 }
 function buySell(L, n) {
   if (!L.ranks || !Object.keys(L.ranks).length || hurt(L, n)) return null;
-  const sr = statRanks(L)[n], mr = mktRank(L, n), edge = Object.keys(L.rosters).length * L.slots;
+  const sr = statRanks(L)[n], mr = hypeRank(L, n), edge = Object.keys(L.rosters).length * L.slots;
   if (!sr) return null;
   if (sr <= edge && sr <= .6 * mr && mr - sr >= 25) return ['BUY', sr, mr];
   if (mr <= edge && mr <= .6 * sr && sr - mr >= 25) return ['SELL', sr, mr];
@@ -613,7 +620,7 @@ function buySell(L, n) {
 function bsBadge(L, n) {
   const b = buySell(L, n);
   if (!b) return '';
-  const tip = `數據排第 ${b[1]}、身價排第 ${Math.round(b[2])}（Yahoo 季前＋本季排名）：${b[0] === 'BUY' ? '實際比身價好，適合買進' : '身價比實際好，適合賣出'}`;
+  const tip = `數據排第 ${b[1]}、身價排第 ${Math.round(b[2])}（選秀順位＋Yahoo 季前排名）：${b[0] === 'BUY' ? '實際比身價好，適合買進' : '身價比實際好，適合賣出'}`;
   return `<span class="badge ${b[0] === 'BUY' ? 'b-buy' : 'b-sell'}" title="${tip}">${b[0]}</span>`;
 }
 // ---- 季後賽週出賽：每天有比賽的球員最多排滿先發格，加總季後賽幾週
@@ -705,7 +712,7 @@ function draftBadge(L, n) {
   return (cc ? '<span class="badge b-cc" title="Yahoo can\'t cut 名單">🔒</span>' : '') +
     (d ? `<span class="badge b-rd" title="選秀第 ${d[0]} 輪（第 ${d[1]} 順位）">R${d[0]}</span>` : '');
 }
-const PKG_W = [1, .7, .5];
+const PKG_W = [1, .9, .8];
 function pkgVal(L, names) {
   return names.map(n => mktVal(L, n)).sort((a, b) => b - a).reduce((a, v, i) => a + v * (PKG_W[i] || .4), 0);
 }
@@ -728,7 +735,9 @@ function combos(arr, k) {
   })(0);
   return out;
 }
-const SHAPES = [[1, 1], [2, 1], [1, 2], [2, 2], [3, 1], [1, 3], [3, 2], [2, 3]];
+// 兩個聯盟上季＋本季成交的交易：2換2 和 1換1 最多，1換2 其次，2換3 很少，1換3、3換1 一筆都沒有
+const SHAPES = [[1, 1], [2, 1], [1, 2], [2, 2], [3, 2], [2, 3]];
+const SHAPE_W = { '1v1': 1, '2v2': 1, '1v2': .9, '2v1': .9, '2v3': .6, '3v2': .6 };
 function findTrades(L, A) {
   const m = M(L);
   if (m.found[A]) return m.found[A];
@@ -757,9 +766,9 @@ function findTrades(L, A) {
       }
     }
   }
-  // 對你最有利、而且對方也會變強的排前面；人數越多越難談，每多一個人打 88 折
+  // 對你最有利的排前面，再乘上「這種人數組合在聯盟裡多常成交」
   // 每隊最多 2 筆、同一位球員最多出現 2 次，避免整張表都是同一招
-  const rankOf = t => t.dA * Math.pow(.88, t.give.length + t.get.length - 2);
+  const rankOf = t => t.dA * (SHAPE_W[t.give.length + 'v' + t.get.length] || .5);
   res.sort((x, y) => rankOf(y) - rankOf(x));
   const per = {}, seen = {}, picked = [];
   for (const t of res) {
@@ -1295,7 +1304,7 @@ function renderTrade(L, T) {
     : '<p class="empty">找不到類別剛好互補的隊伍。</p>';
   return `
   <section class="card">${ch('找交易對象', 'Trade finder', deadlineChip(L))}
-    <p class="sub">用全聯盟陣容算每一隊的強弱，跟你剛好相反的就是互補的對象（點隊名帶進交易分析器）。建議交易要同時符合：<b style="color:var(--ink)">雙方送出的球員身價相當</b>（依這個聯盟的選秀順位、Yahoo 季前和本季排名，can't cut 加價，傷病多、上場受限的人打折；送出 can't cut 的一方要拿到等值的人）、<b style="color:var(--ink)">你的勝率會提高</b>，而且<b style="color:var(--ink)">對方勝率提高或補到他最弱的類別</b>（一換一到三換二都試過），比較談得成</p>
+    <p class="sub">用全聯盟陣容算每一隊的強弱，跟你剛好相反的就是互補的對象（點隊名帶進交易分析器）。建議交易要同時符合：<b style="color:var(--ink)">雙方送出的球員身價相當</b>（主要看這個聯盟的選秀順位，再參考 Yahoo 季前排名和每場數據，can't cut 加價，傷病多、上場受限的人打折；送出 can't cut 的一方要拿到等值的人）、<b style="color:var(--ink)">你的勝率會提高</b>，而且<b style="color:var(--ink)">對方勝率提高或補到他最弱的類別</b>（一換一到三換二都試過，常見的組合排前面），比較談得成</p>
     <h3>互補的隊伍</h3><div class="comps">${compHtml}</div>
     <h3>建議交易</h3><div id="found"><p class="empty">計算中…</p></div>
   </section>
