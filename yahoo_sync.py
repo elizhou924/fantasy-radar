@@ -105,7 +105,7 @@ def sync(tok, key, my_team_key):
 
     # 全聯盟陣容：球隊強弱排名要看每一隊
     r = Y.api(tok, f"league/{key}/teams/roster")
-    names, teams, unavailable, questionable, nba_team = {}, {}, [], [], {}
+    names, teams, unavailable, questionable, nba_team, adds_used = {}, {}, [], [], {}, {}
     for x in Y.walk(r):
         if "team" not in x or not isinstance(x["team"], list):
             continue
@@ -116,6 +116,9 @@ def sync(tok, key, my_team_key):
         names[tmeta["team_key"]] = tname
         roster = players_in(x["team"][1:])
         teams[tname] = [p["name"] for p in roster]
+        # 這週已經用掉幾次換人（Yahoo 的 roster_adds）
+        ra = next((d["roster_adds"] for d in Y.walk(x["team"][0]) if "roster_adds" in d), None)
+        adds_used[tname] = int(num(ra.get("value"))) if isinstance(ra, dict) else 0
         for p in roster:
             nba_team[p["name"]] = p["team"]
             if p["status"] in OUT_STATUS or p["slot"] in IL_SLOTS:
@@ -176,6 +179,7 @@ def sync(tok, key, my_team_key):
         "questionable": questionable,
         "current_score": {"mine": team_stats(sides[me_i]), "opponent": team_stats(sides[1 - me_i])},
         "matchups": matchups,
+        "adds_used": adds_used,
         "player_teams": nba_team,
     }
     path = LEAGUE_DIR / f"yahoo_{key.split('.')[-1]}.json"

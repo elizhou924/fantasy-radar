@@ -143,8 +143,10 @@ class Blended:
         elif ca is None:
             self.avail = pa
         else:
-            # 本季樣本太少，出賽率要收縮得比數據更慢
-            wa = cur_team_games / (cur_team_games + 20)
+            # 上季出賽率往聯盟常態（約 8 成）拉一半：上季整季傷停（例如阿基里斯腱）不代表今年也會缺陣。
+            # 本季打了十幾場以後，以本季為主。
+            pa = 0.5 * pa + 0.5 * 0.8
+            wa = cur_team_games / (cur_team_games + 8)
             self.avail = pa * (1 - wa) + ca * wa
         self.avail = max(0.2, min(1.0, self.avail))
         base = prior if (prior and prior.games) else current

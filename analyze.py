@@ -238,7 +238,14 @@ def analyze(cfg, stats, idx, sched, logs_by_day, verbose=True):
                      (v[c] < mine if E.CATEGORIES[c].get("low") else v[c] > mine))
         ranks[c] = better + 1
 
+    adds_left = None
+    if cfg.get("weekly_adds") is not None:
+        adds_left = max(0, cfg["weekly_adds"] - cfg.get("adds_used", {}).get(cfg["my_team"], 0))
+    plan = stream_plan(me, recs, adds_left if adds_left is not None else 3, stats, sched, cats, slots,
+                       rest, my_done, opp_done, (opp_proj[0], opp_proj[1]), base_sum, today)
+
     return {"cfg": cfg, "cats": cats, "base": base, "base_sum": base_sum, "base_win": base_win,
+            "plan": plan, "adds_left": adds_left,
             "base_wtl": base_wtl,
             "recs": recs, "ranks": ranks, "teams": len(rosters), "days": my_proj[2],
             "rest": rest, "past": past, "score_source": score_source,
@@ -246,6 +253,104 @@ def analyze(cfg, stats, idx, sched, logs_by_day, verbose=True):
             "free_count": len(free), "fa_note": fa_note, "stats": stats,
             "my_out": my_out, "opp_out": opp_out,
             "span": (mon.isoformat(), sun.isoformat())}
+
+
+# 換人規劃：一次只看一個動作太短視。這裡用貪婪法排出整週的換人順序：
+# 每一步都試「哪天撿誰、丟誰」，挑讓本週多贏最多類別的那一步，直到換人次數用完或沒有幫助。
+PLAN_FA = 25          # 只從單次換人效果最好的前 25 位自由球員裡挑，速度才夠
+PLAN_MIN_GAIN = 0.05  # 多贏不到 0.05 個類別的換人不值得用掉一次額度
+
+
+def timeline_eval(base, actions, stats, sched, cats, slots, rest, my_done, opp_done, opp_proj):
+    """依換人動作，逐日決定陣容，算本週各類別勝率總和。actions: [(day, add, drop)]"""
+    mean, cvar, rvar = defaultdict(float), defaultdict(float), defaultdict(float)
+    roster = list(base)
+    seg_start = 0
+    marks = sorted({a[0] for a in actions if a[0] in rest})
+    bounds = [rest.index(d) for d in marks] + [len(rest)]
+    applied = 0
+    order = sorted(actions, key=lambda a: a[0])
+    for end in bounds:
+        days = rest[seg_start:end]
+        if days:
+            m, v, _ = E.project(roster, stats, sched, cats, slots, days)
+            for k, x in m.items():
+                mean[k] += x
+            for k, x in v["count"].items():
+                cvar[k] += x
+            for k, x in v["ratio"].items():
+                rvar[k] += x
+        if end < len(rest):
+            day = rest[end]
+            while applied < len(order) and order[applied][0] == day:
+                _, add, drop = order[applied]
+                roster = [p for p in roster if p != drop] + [add]
+                applied += 1
+        seg_start = end
+    cs = evaluate(cats, my_done, (dict(mean), {"count": dict(cvar), "ratio": dict(rvar)}),
+                  opp_done, opp_proj)
+    return sum(x["p"] for x in cs), cs
+
+
+def stream_plan(me, recs, adds_left, stats, sched, cats, slots, rest, my_done, opp_done, opp_proj,
+                base_sum, today):
+    if not adds_left or not rest or not recs:
+        return []
+    # 美東傍晚之後當天的比賽多半開打了，今天撿人只能從明天開始算
+    now = datetime.now(ZoneInfo("America/New_York"))
+    first_ok = rest[0] if now.hour < 18 or rest[0] != today.isoformat() else (rest[1] if len(rest) > 1 else None)
+    if first_ok is None:
+        return []
+    pool = [r["id"] for r in recs[:PLAN_FA]]
+    keep_out = sorted(me, key=lambda pid: E.player_value(stats[pid], cats))[:DROP_CANDIDATES]
+    actions, plan, cur = [], [], base_sum
+    added = []
+    for _ in range(adds_left):
+        best = None
+        drops = keep_out + [a for a in added if a not in [x[2] for x in actions]]
+        live = {p for p in me}
+        for d, a, x in sorted(actions):
+            live.discard(x)
+            live.add(a)
+        for fid in pool:
+            if fid in live or any(fid == a[2] for a in actions):
+                continue
+            b = stats[fid]
+            for day in rest:
+                if day < first_ok or not sched.plays_on(b.team_abbr, day):
+                    continue
+                for drop in drops:
+                    # 丟的人要在那天之前還在陣容裡，而且串流的人至少要先打過一天
+                    if drop in added:
+                        add_day = next(d for d, a, _ in actions if a == drop)
+                        if day <= add_day:
+                            continue
+                    elif drop in [x[2] for x in actions]:
+                        continue
+                    trial = actions + [(day, fid, drop)]
+                    total, _ = timeline_eval(me, trial, stats, sched, cats, slots, rest,
+                                             my_done, opp_done, opp_proj)
+                    if best is None or total > best[0]:
+                        best = (total, day, fid, drop)
+                # 越早撿越多場；同一人只要試他的第一個可用比賽日
+                break
+        if not best or best[0] - cur < PLAN_MIN_GAIN:
+            break
+        total, day, fid, drop = best
+        actions.append((day, fid, drop))
+        added.append(fid)
+        b = stats[fid]
+        plan.append({"day": day, "add": b.name, "team": b.team_abbr,
+                     "games": sum(1 for d in rest if d >= day and sched.plays_on(b.team_abbr, d)),
+                     "drop": drop_name(drop, stats), "streamer": drop in added,
+                     "gain": total - cur, "total": total})
+        cur = total
+    if plan:
+        _, cs = timeline_eval(me, actions, stats, sched, cats, slots, rest, my_done, opp_done, opp_proj)
+        plan_wtl = E.outcome_probs([x["p"] for x in cs])
+        return {"steps": plan, "total": cur, "wtl": plan_wtl,
+                "cats": {x["cat"]: x["p"] for x in cs}}
+    return []
 
 
 def drop_name(pid, stats):
@@ -343,7 +448,7 @@ def main():
             print(f"依 Yahoo 更新所屬球隊：{'、'.join(moved)}")
         a = analyze(cfg, stats, idx, sched, logs_by_day)
         report(a)
-        leagues.append(league_shape(cfg, a, every_team(cfg, stats, idx, sched, logs_by_day)))
+        leagues.append(league_shape(cfg, a, every_team(cfg, stats, idx, sched, logs_by_day), stats, idx))
 
     if want_json or want_html:
         payload = {"generated": datetime.now(ZoneInfo("Asia/Taipei")).isoformat(timespec="seconds"),
@@ -381,9 +486,33 @@ def every_team(cfg, stats, idx, sched, logs_by_day):
     return out
 
 
-def league_shape(cfg, mine, teams):
+# 網頁上的交易分析、長期補強在瀏覽器裡即時算，需要每位球員的每場平均和變異數
+P_COUNT = ["PTS", "REB", "AST", "STL", "BLK", "TOV", "FG3M", "DD", "TD"]
+P_RATIO = ["FGM", "FGA", "FTM", "FTA", "FG3A"]
+P_COLS = ["avail", "out", "val", "gp"] + P_COUNT + P_RATIO + ["v" + k for k in P_COUNT]
+
+
+def player_table(cfg, stats, idx):
+    out_set = set(cfg.get("unavailable", []))
+    names = {n for ns in cfg["teams"].values() for n in ns} | set(cfg.get("free_agents") or [])
+    cats = cfg["categories"]
+    table = {}
+    for n in names:
+        p, _ = idx.find(n)
+        b = stats.get(p["id"]) if p else None
+        if not b:
+            continue
+        row = [round(b.avail, 3), 1 if n in out_set else 0, round(E.player_value(b, cats), 2), b.games]
+        row += [round(b.mean.get(k, 0.0), 3) for k in P_COUNT + P_RATIO]
+        row += [round(b.var.get(k, 0.0), 3) for k in P_COUNT]
+        table[n] = [b.team_abbr] + row
+    return table
+
+
+def league_shape(cfg, mine, teams, stats=None, idx=None):
     """網頁用：聯盟共用的設定 + 每一隊各自的分析 + 本週所有對戰的總覽。"""
     cats = cfg["categories"]
+    ptable = player_table(cfg, stats, idx) if stats is not None else {}
     teams = teams or {cfg["my_team"]: mine}
     pairs = cfg.get("matchups") or [{"a": cfg["my_team"], "b": cfg["opponent"]}]
     return {
@@ -398,6 +527,8 @@ def league_shape(cfg, mine, teams):
                       "wtlA": [round(x, 4) for x in teams[m["a"]]["base_wtl"]] if m["a"] in teams else None}
                      for m in pairs],
         "teams": {name: web_shape(a) for name, a in teams.items()},
+        "rosters": cfg["teams"], "freeAgents": [n for n in (cfg.get("free_agents") or []) if n in ptable],
+        "pcols": P_COLS, "players": ptable,
     }
 
 
@@ -424,6 +555,12 @@ def web_shape(a):
         "scoreSource": a["score_source"], "faNote": a["fa_note"],
         "faCount": a["free_count"], "problems": a["problems"],
         "myOut": a["my_out"], "oppOut": a["opp_out"],
+        "addsLeft": a["adds_left"],
+        "plan": ({"steps": [{k: (round(v, 4) if isinstance(v, float) else v) for k, v in st.items()}
+                            for st in a["plan"]["steps"]],
+                  "total": round(a["plan"]["total"], 4), "wtl": [round(x, 4) for x in a["plan"]["wtl"]],
+                  "cats": {c: round(v, 4) for c, v in a["plan"]["cats"].items()}}
+                 if a["plan"] else None),
     }
 
 
