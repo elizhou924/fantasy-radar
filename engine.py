@@ -15,8 +15,16 @@ HERE = Path(__file__).resolve().parent
 NBA = HERE / "nba"
 LEAGUES = HERE / "leagues"
 
-PRIOR_SEASON = "2025-26"
-CURRENT_SEASON = "2026-27"
+def season_of(d=None):
+    """NBA 球季名稱。9 月起算新球季：2027 年 9 月之後是 2027-28，之前是 2026-27。
+    換季不用改程式，日期到了就自動換。"""
+    d = d or date.today()
+    y = d.year if d.month >= 9 else d.year - 1
+    return f"{y}-{str(y + 1)[2:]}"
+
+
+CURRENT_SEASON = season_of()
+PRIOR_SEASON = season_of(date(int(CURRENT_SEASON[:4]) - 1, 12, 1))
 
 # 近期占多少比重：本季打 n 場時，權重 = n / (n + SHRINK)
 # 10 代表打滿 10 場時近期和往年各半

@@ -20,6 +20,8 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    outputs:
+      active: ${{ steps.sync.outputs.active }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -31,7 +33,11 @@ jobs:
       # 已經結束的比賽 box score 不會變，留著下次用，不用每次重抓整季
       - uses: actions/cache@v4
         with:
-          path: nba/espn_cache
+          # 逐場快取 + 本季逐場：換季時上季的資料直接從這裡接，不用整季重抓
+          path: |
+            nba/espn_cache
+            nba/gamelog_*.json
+            nba/schedule.json
           key: espn-${{ github.run_id }}
           restore-keys: espn-
 
@@ -46,21 +52,27 @@ jobs:
           python3 -c "import json, os; json.dump({'refresh_token': os.environ['YAHOO_REFRESH_TOKEN'], 'expires_at': 0}, open('tokens.json', 'w'))"
           chmod 600 .env tokens.json
 
+      # 聯盟用名字自動找（每季代碼會變），休賽季找不到進行中的聯盟就跳過後面，網站維持最後一次的結果
       - name: 同步 Yahoo 聯盟
+        id: sync
         run: python3 yahoo_sync.py
 
       - name: 更新 NBA 數據
+        if: steps.sync.outputs.active == '1'
         run: python3 nba_data.py
 
       - name: 分析每一隊
+        if: steps.sync.outputs.active == '1'
         run: python3 analyze.py --all --html
 
       - uses: actions/upload-pages-artifact@v3
+        if: steps.sync.outputs.active == '1'
         with:
           path: site
 
   deploy:
     needs: build
+    if: needs.build.outputs.active == '1'
     runs-on: ubuntu-latest
     environment:
       name: github-pages

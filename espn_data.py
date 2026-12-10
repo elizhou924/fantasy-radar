@@ -150,6 +150,8 @@ def season_gamelog(start, end, known_rows, log=print):
     games = []
     for day, events in zip(days, boards):
         for e in events:
+            if (e.get("season") or {}).get("type", 2) != 2:      # 季前賽、季後賽不算
+                continue
             if e.get("status", {}).get("type", {}).get("completed"):
                 games.append((e["id"], day.isoformat()))
     log(f"    ESPN：{len(days)} 天、{len(games)} 場已結束的比賽")
@@ -162,14 +164,27 @@ def season_gamelog(start, end, known_rows, log=print):
 
 
 def upcoming(start, days=21):
-    """未來幾週的賽程 {球隊: [日期]}。NBA 盃淘汰賽的對手確定後，這裡才會出現。"""
+    """未來幾週的賽程 {球隊: [日期]}。NBA 盃淘汰賽的對手確定後，這裡才會出現。
+    只算例行賽（季前賽、季後賽 Yahoo 不計分）。"""
     span = [start + timedelta(days=i) for i in range(days)]
     with ThreadPoolExecutor(6) as ex:
         boards = list(ex.map(scoreboard, span))
     out = {}
     for day, events in zip(span, boards):
         for e in events:
+            if (e.get("season") or {}).get("type", 2) != 2:
+                continue
             for c in e.get("competitions", [{}])[0].get("competitors", []):
                 abbr = c["team"]["abbreviation"]
                 out.setdefault(ABBR.get(abbr, abbr), set()).add(day.isoformat())
     return {t: sorted(d) for t, d in out.items()}
+
+
+def season_schedule(season):
+    """整季例行賽賽程（NBA 官方的賽程檔被擋時用）。season 例如 "2027-28"：10/1 ~ 隔年 4/30 每天問一次。"""
+    y = int(season[:4])
+    start = date(y, 10, 1)
+    teams = upcoming(start, (date(y + 1, 4, 30) - start).days + 1)
+    dates = sorted({d for ds in teams.values() for d in ds})
+    return {"season": season, "teams": teams,
+            "first": dates[0] if dates else None, "last": dates[-1] if dates else None}

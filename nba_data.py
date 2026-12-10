@@ -4,8 +4,9 @@
       python3 nba_data.py --refresh  # 全部重抓
 
 只用 Python 內建模組。資料存在 nba/ 資料夾：
-  nba/gamelog_2025-26.json   上季逐場（抓一次就不會變）
-  nba/gamelog_2026-27.json   本季逐場（每天更新）
+  nba/gamelog_<上季>.json    上季逐場（抓一次就不會變）
+  nba/gamelog_<本季>.json    本季逐場（每天更新）
+  球季依今天日期自動判斷（9 月起算新球季），見 engine.season_of
   nba/schedule.json          本季賽程
   nba/players.json           球員 ID、球隊、位置
 """
@@ -22,8 +23,8 @@ from zoneinfo import ZoneInfo
 HERE = Path(__file__).resolve().parent
 OUT = HERE / "nba"
 
-PRIOR_SEASON = "2025-26"
-CURRENT_SEASON = "2026-27"
+sys.path.insert(0, str(HERE))
+from engine import CURRENT_SEASON, PRIOR_SEASON  # noqa: E402  依日期自動判斷，換季不用改
 
 STATS = "https://stats.nba.com/stats/"
 HEADERS = {
@@ -155,8 +156,21 @@ def main():
     if rows:
         print(f"上季逐場：用現有快取")
     else:
+        # 換季後的第一次：上季就是剛結束的那季。先用 ESPN 重建（快取裡大多已經有了），
+        # 失敗才試 NBA 官方（stats.nba.com 常擋雲端主機）
         print(f"上季逐場：抓取中（整季資料，約 2 萬多筆）")
-        rows = get_gamelog(PRIOR_SEASON)
+        try:
+            import espn_data
+            y = int(PRIOR_SEASON[:4])
+            known = []
+            for f in OUT.glob("gamelog_*.json"):
+                known += load(f.name) or []
+            rows = espn_data.season_gamelog(date(y, 10, 1), date(y + 1, 4, 30), known_rows=known)
+            if not rows:
+                raise RuntimeError("ESPN 沒有資料")
+        except Exception as e:      # noqa: BLE001
+            print(f"    ESPN 重建失敗（{e}），改用 NBA 官方")
+            rows = get_gamelog(PRIOR_SEASON)
         save(name, rows)
     summarize("上季", rows)
 
@@ -174,9 +188,11 @@ def main():
     if cur is None:
         import espn_data
         old = load(name) or []
-        first = min((r["GAME_DATE"] for r in old), default=None) or "2026-10-20"
-        cur = espn_data.season_gamelog(date.fromisoformat(first), today_et - timedelta(days=1),
-                                       known_rows=rows + old)
+        first = min((r["GAME_DATE"] for r in old), default=None) or f"{CURRENT_SEASON[:4]}-10-01"
+        end = today_et - timedelta(days=1)
+        # 新球季還沒開打時（9、10 月）本季就是空的，分析會先全部用上季數據
+        cur = espn_data.season_gamelog(date.fromisoformat(first), end, known_rows=rows + old) \
+            if end >= date.fromisoformat(first) else []
     save(name, cur)
     summarize("本季", cur)
 
@@ -193,11 +209,17 @@ def main():
     print("\n賽程：抓取中")
     try:
         sched = get_schedule(CURRENT_SEASON)
+        if not sched["teams"]:
+            raise RuntimeError("NBA 官方還沒有本季賽程")
     except RuntimeError as e:
         sched = load("schedule.json")
-        if sched is None:
-            raise
-        print(f"    NBA 官方抓取失敗（{e}），用現有快取")
+        if sched and sched.get("season") == CURRENT_SEASON and sched.get("teams"):
+            print(f"    NBA 官方抓取失敗（{e}），用現有快取")
+        else:
+            # 換季後快取是上一季的：改用 ESPN 每天的賽程拼出整季（大約 200 次查詢，之後會留在快取裡）
+            print(f"    NBA 官方抓取失敗（{e}），快取不是本季的，改用 ESPN 重建整季賽程")
+            import espn_data
+            sched = espn_data.season_schedule(CURRENT_SEASON)
     try:
         import espn_data
         for team, days in espn_data.upcoming(today_et).items():

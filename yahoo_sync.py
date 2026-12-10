@@ -7,7 +7,9 @@
     python3 yahoo_sync.py && python3 analyze.py --all --html
 """
 import json
+import os
 import sys
+import unicodedata
 from datetime import datetime
 from zoneinfo import ZoneInfo
 from pathlib import Path
@@ -16,12 +18,18 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import yahoo_connect as Y  # noqa: E402
 
-# 要分析的聯盟。想加別的，把 league_key 加進來；python3 yahoo_connect.py 會列出你全部的聯盟
-LEAGUES = [
-    "478.l.51283",   # can i get a hoyya
-    "478.l.51284",   # 熊族俱樂部
-    # "478.l.64829",   # FTV籃球超級聯賽
-    # "478.l.226771",  # TACO TUESDAY
+# 要分析的聯盟：用「名字」找，不寫死代碼。Yahoo 每季都會給續約的聯盟新代碼，
+# 每次執行都會去問 Yahoo「這個帳號本季有哪些 NBA 聯盟」，名字含下面任一個的就分析。
+# 想加別的聯盟，把它名字的一部分加進來（大小寫、表情符號都不影響）。
+LEAGUE_NAMES = [
+    "can i get a hoyya",
+    "熊族俱樂部",
+]
+# 備用：聯盟改了名字也找得到。Yahoo 會記錄每個聯盟是從哪一個續約來的（renew 欄位），
+# 是從下面這些續約來的也算。每季的代碼都記上去，改名也不會斷
+KNOWN_KEYS = [
+    "466.l.15374", "478.l.51283",   # can i get a hoyya（2025-26、2026-27）
+    "466.l.68434", "478.l.51284",   # 熊族俱樂部
 ]
 
 FA_COUNT = 100                         # 自由球員抓前幾名（Yahoo 一次最多給 25）
@@ -190,7 +198,20 @@ def sync(tok, key, my_team_key):
             if my_team_key in keys and mine is None:
                 mine = (m, sides, keys)
     if not mine:
-        sys.exit(f"{meta.get('name')}：這週找不到你的對戰（可能是季後賽輪空）")
+        # 季後賽被淘汰或輪空：自己沒有對戰，就先用這週的第一場當預設畫面，其他隊照常分析
+        if not matchups:
+            print(f"■ {meta.get('name')}：這週沒有任何對戰（休賽或還沒開打），略過\n")
+            return False
+        for x in Y.walk(sb):
+            if "matchup" in x and isinstance(x["matchup"], dict):
+                m = x["matchup"]
+                sides = [t["team"] for t in Y.walk(m) if "team" in t and isinstance(t["team"], list)]
+                keys = [flat(t[0]).get("team_key") for t in sides]
+                if len(sides) == 2 and all(k in names for k in keys):
+                    mine = (m, sides, keys)
+                    my_team_key = keys[0]
+                    print(f"  你這週沒有對戰，預設畫面改用 {names[my_team_key]}")
+                    break
     m, sides, keys = mine
     me_i = keys.index(my_team_key)
     opp_key = keys[1 - me_i]
@@ -251,6 +272,42 @@ def sync(tok, key, my_team_key):
           f"自由球員 {len(free)} 人（另有 {len(fas) - len(free)} 位傷兵排除）")
     print(f"  傷兵不計入 {len(cfg['unavailable'])} 人　出賽存疑 {len(questionable)} 人")
     print(f"  → {path.relative_to(HERE)}\n")
+    return True
+
+
+def norm(s):
+    """比對聯盟名字用：只留文字和數字、轉小寫，表情符號和空白不影響。"""
+    return "".join(ch for ch in unicodedata.normalize("NFKC", s or "").lower() if ch.isalnum())
+
+
+def find_leagues(tok):
+    """這個帳號「本季」的 NBA 聯盟裡，要分析的那些：[(league_key, 我的 team_key, 名字)]。"""
+    r = Y.api(tok, "users;use_login=1/games;game_keys=nba/leagues")
+    leagues = [d for d in Y.walk(r) if "league_key" in d and "name" in d]
+    mine = Y.api(tok, "users;use_login=1/games;game_keys=nba/teams")
+    my_team = {}
+    for d in Y.walk(mine):
+        if "team_key" in d:
+            my_team[d["team_key"].rsplit(".t.", 1)[0]] = d["team_key"]
+    want = [norm(n) for n in LEAGUE_NAMES]
+    known = {k.replace(".l.", "_") for k in KNOWN_KEYS}
+    out, seen = [], set()
+    for lg in leagues:
+        key = lg["league_key"]
+        if key in seen:
+            continue
+        hit = any(w and w in norm(lg["name"]) for w in want) or key in KNOWN_KEYS or lg.get("renew") in known
+        if not hit:
+            continue
+        seen.add(key)
+        if key not in my_team:
+            print(f"跳過 {lg['name']}（{key}）：你在這個聯盟沒有球隊")
+            continue
+        if lg.get("draft_status") != "postdraft":
+            print(f"跳過 {lg['name']}（{key}）：還沒選秀，新球季開打後會自動開始分析")
+            continue
+        out.append((key, my_team[key], lg["name"]))
+    return out
 
 
 def main():
@@ -258,17 +315,26 @@ def main():
     tok = Y.get_token(cid, secret)
     LEAGUE_DIR.mkdir(exist_ok=True)
 
-    mine = Y.api(tok, "users;use_login=1/games;game_keys=nba/teams")
-    my_team = {}
-    for d in Y.walk(mine):
-        if "team_key" in d:
-            my_team[d["team_key"].rsplit(".t.", 1)[0]] = d["team_key"]
-
-    for key in LEAGUES:
-        if key not in my_team:
-            print(f"跳過 {key}：你在這個聯盟沒有球隊")
-            continue
-        sync(tok, key, my_team[key])
+    found = find_leagues(tok)
+    print(f"本季找到 {len(found)} 個要分析的聯盟：{'、'.join(n for _, _, n in found) or '（無）'}\n")
+    # 換季時舊的聯盟檔案要清掉，不然會把上一季的聯盟也算進去
+    keep = {f"yahoo_{k.split('.')[-1]}.json" for k, _, _ in found}
+    active = 0
+    for key, team_key, _ in found:
+        if sync(tok, key, team_key):
+            active += 1
+    if active:
+        for p in LEAGUE_DIR.glob("yahoo_*.json"):
+            if p.name not in keep:
+                p.unlink()
+    # 給 GitHub Actions 看：休賽季沒有東西可以分析，就不更新網站（網頁會停在最後一次的結果）
+    gh = os.environ.get("GITHUB_OUTPUT")
+    if gh:
+        with open(gh, "a", encoding="utf-8") as f:
+            f.write(f"active={1 if active else 0}\n")
+    if not active:
+        print("目前沒有進行中的聯盟（休賽季或新球季還沒開打），網站維持最後一次的結果。")
+        return
     print("完成。接著跑：python3 analyze.py --all --html")
 
 
