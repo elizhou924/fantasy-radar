@@ -535,20 +535,29 @@ function evalAdd(L, A, add, drop) {
   return { cvs, s, d: s.tot - m.base[A].tot };
 }
 const pp = x => (x >= 0 ? '+' : '−') + Math.abs(x * 100).toFixed(1);
-// ---- 交易價值：避免「明星換角色球員」這種對方不可能接受的組合
-// 淨價值 = 球員價值 − 自由球員撿得到的水準（板凳等級）；再取 1.4 次方，讓一個明星 > 兩個普通球員
-const STAR = 1.4;
-function replLevel(L) {
-  const m = M(L);
-  if (m.repl != null) return m.repl;
-  const fa = (L.freeAgents || []).map(n => m.pl[n]).filter(p => p && !p.out).map(p => p.val).sort((a, b) => b - a);
-  const k = Math.max(0, Math.round(Object.keys(L.rosters).length / 2) - 1);
-  return (m.repl = fa.length ? fa[Math.min(k, fa.length - 1)] : 0);
+// ---- 交易價值：用「大家心中的身價」判斷對方會不會接受，不是用我們自己的數據模型
+// 身價排名 = 65% Yahoo 季前排名 + 35% 本季實際排名；排名越前面身價越高（指數遞減，明星特別值錢）
+// 多人包：第二好的人只算 7 成、第三好的人 5 成，湊數的人幾乎不加分（對方還得丟人騰位置）
+function mktRank(L, n) {
+  const r = (L.ranks || {})[n], N = Object.keys(L.ranks || {}).length || 200;
+  if (!r) return N + 20;
+  return .65 * (r[0] || N + 20) + .35 * (r[1] || N + 20);
 }
-function surplus(L, n) { const p = M(L).pl[n]; return p ? Math.max(0, p.val - replLevel(L)) : 0; }
-function pkgVal(L, names) { return names.reduce((a, n) => a + surplus(L, n) ** STAR, 0); }
-// 對方拿到的價值 / 對方送出的價值；1 = 剛好對等，< FAIR_B 就當作對方不會接受
-const FAIR_B = 0.88, FAIR_A = 0.75;
+function mktVal(L, n) {
+  if (L.ranks && Object.keys(L.ranks).length) {
+    // 扣掉「先發邊緣」的身價：排名在全聯盟先發格數之後的人，跟自由球員差不多，拿來交易不加分
+    const curve = r => 100 * Math.exp(-(r - 1) / 40), edge = Object.keys(L.rosters).length * L.slots;
+    return Math.max(0, curve(mktRank(L, n)) - curve(edge));
+  }
+  const p = M(L).pl[n];   // 沒有 Yahoo 排名時退回用數據價值
+  return p ? Math.max(0, p.val - 20) * 3 : 0;
+}
+const PKG_W = [1, .7, .5];
+function pkgVal(L, names) {
+  return names.map(n => mktVal(L, n)).sort((a, b) => b - a).reduce((a, v, i) => a + v * (PKG_W[i] || .4), 0);
+}
+// 雙方送出的身價差距要在 15% 內：對方不會吃大虧，你也不會白白多送
+const FAIR = 0.85;
 function fairness(L, give, get) {
   const g = pkgVal(L, give), r = pkgVal(L, get);
   return { give: g, get: r, ratio: r > 0 ? g / r : (g > 0 ? 9 : 1) };
@@ -566,11 +575,13 @@ function findTrades(L, A) {
   const m = M(L);
   if (m.found[A]) return m.found[A];
   // 有價值的健康球員才拿來組交易（板凳等級的人塞進去只是湊數）
-  const ok = n => m.pl[n] && !m.pl[n].out && surplus(L, n) > 0.5;
+  const ok = n => m.pl[n] && !m.pl[n].out && mktVal(L, n) > 1;
   const mine = L.rosters[A].filter(ok), res = [];
   // 三人包只從各隊價值最高的 9 人裡挑（太後面的人湊三人包，現實中也沒人要）
-  const top = arr => arr.slice().sort((x, y) => surplus(L, y) - surplus(L, x)).slice(0, 9);
-  const sets = (arr, k) => combos(k === 3 ? top(arr) : arr, k).map(c => ({ c, v: pkgVal(L, c) }));
+  const top = arr => arr.slice().sort((x, y) => mktVal(L, y) - mktVal(L, x)).slice(0, 9);
+  // 多人包裡每個人都要有份量（至少是包裡最好那位身價的 4 成），純湊數的組合現實中談不成
+  const real = c => { const v = c.map(n => mktVal(L, n)); return Math.min(...v) >= .4 * Math.max(...v); };
+  const sets = (arr, k) => combos(k === 3 ? top(arr) : arr, k).filter(real).map(c => ({ c, v: pkgVal(L, c) }));
   const mySets = {}; for (let k = 1; k <= 3; k++) mySets[k] = sets(mine, k);
   for (const B of Object.keys(L.rosters)) {
     if (B === A) continue;
@@ -579,7 +590,7 @@ function findTrades(L, A) {
     for (const [ng, nr] of SHAPES) {
       for (const G of mySets[ng]) for (const R of thSets[nr]) {
         // 先用價值快速篩掉：對方拿到的要夠多，你也不要送太多
-        if (G.v < FAIR_B * R.v || R.v < FAIR_A * G.v) continue;
+        if (G.v < FAIR * R.v || R.v < FAIR * G.v) continue;
         // 先只算你這邊（省一半時間），你沒變強就不用算對方
         const ra = swap(m, L.rosters[A], G.c, R.c, L).r;
         if (score(L, Object.assign({}, m.cv, { [A]: catVals(L, m, ra) }), A).tot - m.base[A].tot <= .02) continue;
@@ -588,8 +599,10 @@ function findTrades(L, A) {
       }
     }
   }
-  // 對你最有利、而且對方也會變強的排前面；每隊最多 2 筆、同一位球員最多出現 2 次，避免整張表都是同一招
-  res.sort((x, y) => y.dA - x.dA);
+  // 對你最有利、而且對方也會變強的排前面；人數越多越難談，每多一個人打 88 折
+  // 每隊最多 2 筆、同一位球員最多出現 2 次，避免整張表都是同一招
+  const rankOf = t => t.dA * Math.pow(.88, t.give.length + t.get.length - 2);
+  res.sort((x, y) => rankOf(y) - rankOf(x));
   const per = {}, seen = {}, picked = [];
   for (const t of res) {
     const keys = t.give.concat(t.get);
@@ -1117,7 +1130,7 @@ function renderTrade(L, T) {
     : '<p class="empty">找不到類別剛好互補的隊伍。</p>';
   return `
   <section class="card">${ch('找交易對象', 'Trade finder')}
-    <p class="sub">用全聯盟陣容算每一隊的強弱，跟你剛好相反的就是互補的對象（點隊名帶進交易分析器）。建議交易要同時符合：<b style="color:var(--ink)">雙方送出的球員價值相當</b>，而且<b style="color:var(--ink)">你和對方對全聯盟的勝率都會提高</b>（一換一到三換二都試過），比較談得成</p>
+    <p class="sub">用全聯盟陣容算每一隊的強弱，跟你剛好相反的就是互補的對象（點隊名帶進交易分析器）。建議交易要同時符合：<b style="color:var(--ink)">雙方送出的球員身價相當</b>（依 Yahoo 季前和本季排名），而且<b style="color:var(--ink)">你和對方對全聯盟的勝率都會提高</b>（一換一到三換二都試過），比較談得成</p>
     <h3>互補的隊伍</h3><div class="comps">${compHtml}</div>
     <h3>建議交易</h3><div id="found"><p class="empty">計算中…</p></div>
   </section>
@@ -1149,14 +1162,14 @@ function tradeResult(L, m) {
   };
   const rows = L.cats.map(c => `<tr><td class="cat">${c}</td><td>${cell(c, m.cv[A], e.cvs[A], rA0[c], rA1[c])}</td><td>${cell(c, m.cv[B], e.cvs[B], rB0[c], rB1[c])}</td></tr>`).join('');
   const up = x => x > .005, fr = fairness(L, trade.give, trade.get);
-  const lopsided = trade.get.length && fr.ratio < FAIR_B;
-  const verdict = lopsided && up(e.dmA) ? ['對你有利，但對方送出的價值高很多，很難談成', 'c-cy']
+  const lopsided = trade.get.length && fr.ratio < FAIR;
+  const verdict = lopsided && up(e.dmA) ? ['對你有利，但對方送出的身價高很多，很難談成', 'c-cy']
     : up(e.dmA) && up(e.dmB) ? ['雙贏，值得提', 'c-win'] : up(e.dmA) && e.dmB < -.005 ? ['對你有利，對方可能不接受', 'c-cy']
     : up(e.dmA) ? ['對你有利', 'c-win'] : up(e.dmB) ? ['對方比較划算', 'c-loss'] : ['兩邊都沒有明顯變好', 'c-plain'];
   const notes = [];
   if (e.a.dropped.length) notes.push(`你要丟掉 ${e.a.dropped.map(esc).join('、')}`);
   if (e.b.dropped.length) notes.push(`對方要丟掉 ${e.b.dropped.map(esc).join('、')}`);
-  if (trade.give.length && trade.get.length) notes.push(fr.ratio > 1.15 ? '你送出的價值比較高' : fr.ratio < .95 ? `對方送出的價值比較高（你送出的只有對方的 ${Math.round(fr.ratio * 100)}%）` : '雙方送出的價值差不多');
+  if (trade.give.length && trade.get.length) notes.push(fr.ratio > 1 / FAIR ? `你送出的身價高很多（是對方的 ${Math.round(fr.ratio * 100)}%），你可能虧了` : fr.ratio > 1.07 ? '你送出的身價稍高' : fr.ratio < .93 ? `對方送出的身價比較高（你送出的只有對方的 ${Math.round(fr.ratio * 100)}%）` : '雙方送出的身價差不多');
   if (e.a.picked.length) notes.push(`你多出空位，已假設撿 ${e.a.picked.map(esc).join('、')}（目前最好的自由球員）`);
   if (e.b.picked.length) notes.push(`對方多出空位，已假設撿 ${e.b.picked.map(esc).join('、')}`);
   return `<div class="kpis k3" style="margin-top:14px">
@@ -1173,7 +1186,7 @@ function tradeResult(L, m) {
 }
 // 你送出的價值 ÷ 你拿到的價值
 function fairChip(r) {
-  const [t, c] = r > 1.15 ? ['你多給一點', 'c-cy'] : r < .95 ? ['你小賺', 'c-win'] : ['價值對等', 'c-plain'];
+  const [t, c] = r > 1.07 ? ['你多給一點', 'c-cy'] : r < .93 ? ['你小賺', 'c-win'] : ['身價對等', 'c-plain'];
   return `<span class="chip ${c}">${t}</span>`;
 }
 function fillFound(L) {
@@ -1194,7 +1207,7 @@ function fillFound(L) {
       </div>
       <div class="score"><b class="${e.dmA >= 0 ? 'pos' : 'neg'}">${pp(e.dmA)}%</b><span>你的勝率</span></div>
       <div class="score v"><b class="${e.dmB >= 0 ? 'pos' : 'neg'}">${pp(e.dmB)}%</b><span>對方勝率</span></div></div>`;
-  }).join('') : '<p class="empty">找不到價值相當、雙方又都會變強的交易（一換一到三換二都試過了）。</p>';
+  }).join('') : '<p class="empty">找不到身價相當、雙方又都會變強的交易（一換一到三換二都試過了）。</p>';
 }
 
 // ---------------------------------------------------------------- 每日出賽日曆

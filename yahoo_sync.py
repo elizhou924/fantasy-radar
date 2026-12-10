@@ -128,6 +128,22 @@ def future_weeks(tok, key, meta, settings, names):
         return []
 
 
+def market_ranks(tok, key):
+    """已被選走的球員在 Yahoo 的排名：季前排名（OR，大家心中的身價）和本季實際排名（AR）。
+    交易建議用來判斷「這筆交易對方會不會接受」。回傳 {球員: [OR, AR]}"""
+    out = {}
+    for i, sort in enumerate(["OR", "AR"]):
+        rank = 0
+        for start in range(0, 500, 25):
+            page = players_in(Y.api(tok, f"league/{key}/players;status=T;sort={sort};start={start};count=25"))
+            for p in page:
+                rank += 1
+                out.setdefault(p["name"], [None, None])[i] = rank
+            if len(page) < 25:
+                break
+    return out
+
+
 def standings(tok, key, names):
     """目前戰績：每一類贏一次算一勝（Yahoo 的 head-to-head 類別制），只含已經打完的週次。"""
     try:
@@ -232,6 +248,7 @@ def sync(tok, key, my_team_key):
 
     future = future_weeks(tok, key, meta, settings, names)
     stand = standings(tok, key, names)
+    ranks = market_ranks(tok, key)
     uses_po = str(settings.get("uses_playoff", "0")) == "1"
 
     cfg = {
@@ -261,6 +278,7 @@ def sync(tok, key, my_team_key):
         "current_week": int(meta.get("current_week") or 0),
         "future_weeks": future,
         "standings": stand,
+        "market_ranks": ranks,
         "playoff_teams": int(num(settings.get("num_playoff_teams"))) if uses_po else 0,
         "playoff_start": int(num(settings.get("playoff_start_week"))) if uses_po else 0,
     }
