@@ -190,6 +190,8 @@ h3{font-size:13px;font-weight:700;margin:14px 0 8px;color:var(--muted);display:f
 .rows>li.sel{background:var(--accent-soft);box-shadow:inset 3px 0 0 var(--accent)}
 .chips{display:flex;flex-wrap:wrap;gap:4px}
 .chip{display:inline-flex;align-items:center;gap:4px;font-size:11.5px;padding:2px 7px;border-radius:4px;line-height:1.5;white-space:nowrap;font-weight:600}
+.chip.ad{font-family:var(--mono);font-size:10.5px;letter-spacing:.04em;min-width:58px;justify-content:center}
+.drop-note{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .chip .num{font-size:11px;font-weight:700}
 .c-plain{background:var(--surface-2);color:var(--muted);border:1px solid var(--line-2)}
 .c-acc{background:var(--accent-soft);color:#FDBA74}
@@ -351,9 +353,9 @@ footer .keys{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center}
       <span><span class="badge b-warn">Q</span> 出賽存疑 Questionable</span>
       <span><span class="badge b-ok">P</span> 可能出賽 Probable</span>
       <span><span class="badge b-il">IL</span> 放在傷兵位置</span>
-      <span><span class="badge b-hot">▲ 手感熱</span> 近兩週變好</span>
-      <span><span class="badge b-cold">▼ 手感冷</span> 近兩週變差</span></div>
-    <div>每場預估 = 上季與本季逐場數據依場數加權（本季最近兩週的比賽算兩倍），再乘上出賽率；▲ 手感熱 / ▼ 手感冷 = 最近兩週明顯比本季整體好或差（滑鼠移上去看細節）；本週傷兵（O、IL）不計入。本週勝率用剩餘賽程逐日排先發計算；交易和長期補強看整季，用「對聯盟每一隊的對戰勝率」衡量。頭像來自 NBA 官方，比分來自 ESPN，陣容與傷病來自 Yahoo。</div>
+      <span><span class="badge b-hot">▲ HOT</span> 近兩週變好</span>
+      <span><span class="badge b-cold">▼ COLD</span> 近兩週變差</span></div>
+    <div>每場預估 = 上季與本季逐場數據依場數加權（本季最近兩週的比賽算兩倍），再乘上出賽率；▲ HOT / ▼ COLD = 最近兩週明顯比本季整體好或差（滑鼠移上去看細節）；本週傷兵（O、IL）不計入。本週勝率用剩餘賽程逐日排先發計算；交易和長期補強看整季，用「對聯盟每一隊的對戰勝率」衡量。頭像來自 NBA 官方，比分來自 ESPN，陣容與傷病來自 Yahoo。</div>
   </footer>
 </div>
 <div class="toast" id="toast" role="status" hidden><span>有新資料了</span><button id="reload">立即更新</button></div>
@@ -622,7 +624,7 @@ function trendBadge(t) {
   if (!t) return '';
   const [sc, dmin, g] = t, up = sc > 0;
   const tip = `最近兩週 ${g} 場，比本季整體${up ? '好' : '差'}（平均每類 ${up ? '+' : ''}${sc.toFixed(2)} 個標準差；上場時間 ${dmin >= 0 ? '+' : ''}${dmin.toFixed(1)} 分鐘）`;
-  return `<span class="badge ${up ? 'b-hot' : 'b-cold'}" title="${tip}">${up ? '▲ 手感熱' : '▼ 手感冷'}</span>`;
+  return `<span class="badge ${up ? 'b-hot' : 'b-cold'}" title="${tip}">${up ? '▲ HOT' : '▼ COLD'}</span>`;
 }
 function face(L, name, size) {
   const src = headshot(info(L, name)[0]);
@@ -936,8 +938,8 @@ function renderPlan(L, T) {
     planHtml = P.steps.map(s => `<div class="step">
         <div class="when"><b>${md(s.day)}</b>週${weekday(s.day)}</div>
         <div class="body">
-          <div class="pl" style="gap:8px"><span class="chip c-win">撿</span>${pl(L, s.add, `從這天起 ${s.games} 場`)}</div>
-          <div class="drop-line"><span class="chip c-loss">丟</span>${face(L, s.drop, 24)}<span>${esc(s.drop)}${s.streamer ? '（前面撿來串流的人）' : ''}</span></div>
+          <div class="pl" style="gap:8px"><span class="chip c-win ad">+ ADD</span>${pl(L, s.add, `從這天起 ${s.games} 場`)}</div>
+          <div class="drop-line"><span class="chip c-loss ad">− DROP</span>${face(L, s.drop, 24)}<span>${esc(s.drop)}${s.streamer ? '（前面撿來串流的人）' : ''}</span></div>
         </div>
         <div class="score"><b class="pos">+${s.gain.toFixed(2)}</b><span>多贏類別</span></div></div>`).join('') +
       `<div class="kpis k2">
@@ -965,7 +967,7 @@ function renderPlan(L, T) {
   const ltRows = top.map((r, i) => `<li class="pick${r === sel ? ' sel' : ''}" data-lt="${esc(r.f)}" tabindex="0" role="button" aria-pressed="${r === sel}">
       <span class="rk">${i + 1}</span>
       <div class="body">${pl(L, r.f, perGame(r.p))}${whyChips(L, base, r.s, cv, r.cvs[team])}
-        <div class="note">建議丟 <b>${esc(r.drop)}</b></div></div>
+        <div class="note drop-note"><span class="chip c-loss ad">− DROP</span><b>${esc(r.drop)}</b></div></div>
       <div class="score"><b class="pos">+${(r.mw * 100).toFixed(1)}%</b><span>對戰勝率</span></div></li>`).join('');
 
   const maxLev = Math.max(...L.cats.map(c => lev[c]));
@@ -983,7 +985,7 @@ function renderPlan(L, T) {
       .concat(g.filter(([, v]) => v < -.03).slice(-1).map(([c, v]) => `<span class="chip" style="background:${heatBg(.5 + v)};color:#EAF0F8">${c} <span class="num">${Math.round(v * 100)}%</span></span>`));
     return `<li><span class="rk">${i + 1}</span>
       <div class="body">${pl(L, r.name, `剩 ${r.games} 場`)}<div class="chips">${chips.join('') || '<span class="muted" style="font-size:12px">小幅補強</span>'}</div>
-        <div class="note">建議丟 <b>${esc(r.drop)}</b></div></div>
+        <div class="note drop-note"><span class="chip c-loss ad">− DROP</span><b>${esc(r.drop)}</b></div></div>
       <div class="score"><b class="${r.gain >= 0 ? 'pos' : 'neg'}">${sgn(r.gain)}</b><span>本週多贏類別</span></div></li>`;
   }).join('');
 

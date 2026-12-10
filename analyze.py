@@ -575,7 +575,7 @@ def player_table(cfg, stats, idx):
 
 TREND_MIN_RECENT = 3     # 最近兩週至少打幾場才判斷近況
 TREND_MIN_SEASON = 6     # 本季至少打幾場
-TREND_CUT = 0.30         # 近況分數超過這個值才標「手感熱 / 手感冷」
+TREND_CUT = 0.30         # 近況分數超過這個值才標「HOT / COLD」
 
 
 def trend_scores(cfg, stats, idx, names):
