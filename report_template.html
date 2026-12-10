@@ -190,6 +190,35 @@ h3{font-size:13px;font-weight:700;margin:14px 0 8px;color:var(--muted);display:f
 .rows>li.sel{background:var(--accent-soft);box-shadow:inset 3px 0 0 var(--accent)}
 .chips{display:flex;flex-wrap:wrap;gap:4px}
 .chip{display:inline-flex;align-items:center;gap:4px;font-size:11.5px;padding:2px 7px;border-radius:4px;line-height:1.5;white-space:nowrap;font-weight:600}
+.tbl.cal td,.tbl.cal th{white-space:normal}
+.tbl.cal td:first-child{white-space:nowrap}
+.tbl.cal tr.past td{opacity:.45}
+.tbl.cal small{color:var(--dim);font-size:11px}
+.tag{display:inline-block;margin-left:6px;font-size:10.5px;font-weight:700;padding:1px 5px;border-radius:4px;line-height:1.5;white-space:nowrap;vertical-align:1px}
+.t-open{background:rgba(249,115,22,.16);color:#FDBA74}
+.t-over{background:rgba(148,163,184,.14);color:var(--muted)}
+.t-light{background:rgba(56,189,248,.14);color:#7DD3FC}
+.t-past{background:none;color:var(--dim);font-weight:600}
+.t-under{background:rgba(16,185,129,.16);color:#6EE7B7}
+.t-over2{background:rgba(239,68,68,.14);color:#FCA5A5}
+.lrow{display:grid;grid-template-columns:32px minmax(0,1fr) auto;gap:10px;align-items:center;padding:9px 0;border-top:1px solid var(--line)}
+.lrow:first-of-type{border-top:0}
+.lrow.me{background:var(--accent-soft);border-radius:6px;padding-inline:8px}
+.lrow .rk{font-family:var(--mono);font-weight:700;color:var(--muted);font-size:12.5px}
+.lrow .lt{min-width:0;overflow-wrap:anywhere}
+.lrow .lt .linkbtn{text-align:left;white-space:normal;overflow-wrap:anywhere}
+.lrow .lt small{display:block;color:var(--muted);font-size:11.5px;margin-top:2px;line-height:1.45}
+.lrow .lt small+small{color:var(--dim);margin-top:0}
+.lrow .lv{text-align:right;min-width:56px}
+.lrow .lv b{font-family:var(--mono);font-size:16px}
+.lrow .lv small{display:block;color:var(--dim);font-size:10.5px;margin-top:2px;max-width:120px;margin-left:auto}
+.lrow .bar{display:block;height:4px;background:var(--line);border-radius:2px;margin-top:5px;overflow:hidden}
+.lrow .bar i{display:block;height:100%}
+.lrow .kv span{display:block;font-size:12px;color:var(--muted);white-space:nowrap}
+.lrow .kv b{font-size:13px}
+.cutline{display:flex;align-items:center;gap:8px;margin:4px 0;color:var(--accent);font-size:11px;font-weight:700}
+.cutline::before,.cutline::after{content:"";flex:1;border-top:1px dashed currentColor;opacity:.6}
+.cutline+.lrow{border-top:0}
 .chip.ad{font-family:var(--mono);font-size:10.5px;letter-spacing:.04em;min-width:58px;justify-content:center}
 .drop-note{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .chip .num{font-size:11px;font-weight:700}
@@ -561,7 +590,7 @@ const store = {
   get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
   set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} },
 };
-const VIEWS = [['week', '本週對戰', 'Matchup'], ['plan', '換人規劃', 'Moves'], ['trade', '交易', 'Trade']];
+const VIEWS = [['week', '本週對戰', 'Matchup'], ['plan', '換人規劃', 'Moves'], ['trade', '交易', 'Trade'], ['league', '聯盟', 'League']];
 const CY = '#38BDF8', OR = '#F97316';
 let li = 0, team = null, view = 'week', ltSel = null, gamesOpen = false, wk = 0;  // wk：0＝本週，其他＝之後的第幾週
 
@@ -849,6 +878,7 @@ function renderFuture(L, T, W) {
       <div class="chips" style="margin-top:10px;align-items:center">${close.length ? `<span class="muted" style="font-size:12px;margin-right:4px">拉鋸類別</span>${close.map(x => `<span class="chip c-cy">${x.cat}</span>`).join('')}` : '<span class="muted" style="font-size:12px">沒有拉鋸的類別</span>'}</div>
     </section>
   </div>
+  ${dailyCard(L, weekDays(W.start, W.end), team, f.opp, W.week === (L.futureWeeks[0] || {}).week, `第 ${W.week} 週每日出賽`)}
   <div class="grid2">
     <section class="card">${ch('怎麼算的', 'How it works')}
       <ul class="notes">
@@ -916,6 +946,7 @@ function renderWeek(L, T) {
       <div class="chips" style="margin-top:10px;align-items:center">${close.length ? `<span class="muted" style="font-size:12px;margin-right:4px">還搶得到</span>${close.map(x => `<span class="chip c-cy">${x.cat}</span>`).join('')}` : '<span class="muted" style="font-size:12px">沒有拉鋸的類別，勝負大致底定</span>'}</div>
     </section>
   </div>
+  ${dailyCard(L, weekDays(L.span[0], L.span[1]), team, T.opponent, true)}
   <div class="grid2">
     <section class="card">${ch('傷病名單', 'Injury report')}
       <h3>${esc(T.myTeam)}</h3>${injList(team)}
@@ -1112,6 +1143,167 @@ function fillFound(L) {
   }).join('') : '<p class="empty">找不到雙方都會變強的交易（一換一、二換一都試過了）。</p>';
 }
 
+// ---------------------------------------------------------------- 每日出賽日曆
+// 某一週每天：NBA 有幾場比賽、兩隊各有幾個人有比賽（先發只有 L.slots 格）
+function dailyCard(L, days, me, opp, skipOut, title) {
+  const S = DATA.nbaSched || {};
+  const plays = (nm, d) => { const t = (L.players[nm] || [])[0]; return t && (S[t] || []).includes(d); };
+  const ready = side => (L.rosters[side] || []).filter(nm => L.players[nm] && !(skipOut && hurt(L, nm)));
+  const A = ready(me), B = opp ? ready(opp) : [];
+  const today = (DATA.games || {}).today || '';
+  const nGames = d => Math.round(Object.values(S).filter(xs => xs.includes(d)).length / 2);
+  const cell = n => {
+    const open = L.slots - n;
+    return `<b>${Math.min(n, L.slots)}</b><small>/${L.slots}</small>${open > 0 ? `<span class="tag t-open">空 ${open}</span>` : n > L.slots ? `<span class="tag t-over">多 ${n - L.slots}</span>` : ''}`;
+  };
+  days = days.filter(d => d >= today);
+  if (!days.length) return '';
+  let lightN = 0, openN = 0;
+  const rows = days.map(d => {
+    const g = nGames(d), a = A.filter(nm => plays(nm, d)).length, b = B.filter(nm => plays(nm, d)).length;
+    const past = d < today, light = g > 0 && g <= 5;
+    if (!past && light) lightN++;
+    if (!past && g && a < L.slots) openN += L.slots - a;
+    return `<tr class="${past ? 'past' : ''}"><td><b>${md(d)}</b> <span class="muted">${weekday(d)}</span>${light && !past ? '<span class="tag t-light">比賽少</span>' : ''}${past ? '<span class="tag t-past">已打完</span>' : ''}</td>
+      <td class="num">${g || '<span class="muted">休</span>'}</td><td class="num">${g ? cell(a) : '—'}</td>${opp ? `<td class="num">${g ? cell(b) : '—'}</td>` : ''}</tr>`;
+  }).join('');
+  const tip = openN ? `剩下的日子你總共還有 <b>${openN}</b> 個先發空格，在「空」的那幾天撿有比賽的人最划算` : '剩下的日子先發格都排得滿';
+  return `<section class="card">${ch(title || '每日出賽', 'Daily games', skipOut ? '不含傷兵' : '含傷兵（假設會回來）')}
+    <p class="sub">${tip}${lightN ? `；標「比賽少」的日子 NBA 只有 5 場以下，對手也容易空格` : ''}</p>
+    <table class="tbl cal"><thead><tr><th>日期</th><th>NBA 場次</th><th>你</th>${opp ? '<th>對手</th>' : ''}</tr></thead><tbody>${rows}</tbody></table>
+  </section>`;
+}
+function weekDays(a, b) {
+  const out = []; let d = new Date(a + 'T00:00:00Z'); const e = new Date(b + 'T00:00:00Z');
+  while (d <= e) { out.push(d.toISOString().slice(0, 10)); d = new Date(d.getTime() + 864e5); }
+  return out;
+}
+
+// ---------------------------------------------------------------- 季後賽機率
+// 從目前戰績出發，本週和之後每一週的每個類別都照預估勝率擲一次，模擬整個例行賽很多次
+function rng(seed) { return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+function playoffSim(L) {
+  if (L._po !== undefined) return L._po;
+  const ST = L.standings || {}, teams = Object.keys(L.rosters).filter(t => ST[t]);
+  if (!teams.length || !L.playoffTeams || teams.length < Object.keys(L.rosters).length) return (L._po = null);
+  const ix = Object.fromEntries(teams.map((t, i) => [t, i])), T = teams.length, n = L.cats.length, P = L.playoffTeams;
+  const weeks = [];
+  if (!L.playoffStart || (L.currentWeek || 0) < L.playoffStart) weeks.push({ week: L.currentWeek, ms: L.matchups.filter(m => m.pA) });
+  for (const W of L.futureWeeks || []) weeks.push({ week: W.week, start: W.start, end: W.end, ms: W.matchups });
+  const NS = 4000, r = rng(20261210);
+  const made = new Array(T).fill(0), seedN = teams.map(() => new Array(T).fill(0)), sw = new Array(T).fill(0), sl = new Array(T).fill(0);
+  // key[team][week] = [贏那週次數, 贏且進季後賽, 沒贏次數, 沒贏但進季後賽]
+  const key = teams.map(() => weeks.map(() => [0, 0, 0, 0]));
+  const w = new Float64Array(T), l = new Float64Array(T), res = new Int8Array(T * weeks.length);
+  for (let s = 0; s < NS; s++) {
+    teams.forEach((t, i) => { w[i] = ST[t][0] + ST[t][2] / 2; l[i] = ST[t][1] + ST[t][2] / 2; });
+    res.fill(0);
+    weeks.forEach((W, wi) => {
+      for (const m of W.ms) {
+        const a = ix[m.a], b = ix[m.b]; if (a === undefined || b === undefined) continue;
+        let k = 0; for (const p of m.pA) if (r() < p) k++;
+        w[a] += k; l[a] += n - k; w[b] += n - k; l[b] += k;
+        res[a * weeks.length + wi] = k * 2 > n ? 1 : k * 2 < n ? -1 : 2;
+        res[b * weeks.length + wi] = k * 2 < n ? 1 : k * 2 > n ? -1 : 2;
+      }
+    });
+    const order = teams.map((_, i) => [w[i] / (w[i] + l[i] || 1) + r() * 1e-9, i]).sort((x, y) => y[0] - x[0]);
+    const inPO = new Uint8Array(T);
+    order.forEach(([, i], k) => { seedN[i][k]++; if (k < P) { made[i]++; inPO[i] = 1; } });
+    for (let i = 0; i < T; i++) {
+      sw[i] += w[i]; sl[i] += l[i];
+      for (let wi = 0; wi < weeks.length; wi++) {
+        const x = res[i * weeks.length + wi]; if (!x) continue;
+        const kk = key[i][wi];
+        if (x === 1) { kk[0]++; kk[1] += inPO[i]; } else { kk[2]++; kk[3] += inPO[i]; }
+      }
+    }
+  }
+  const out = {};
+  teams.forEach((t, i) => {
+    const sd = seedN[i], best = sd.indexOf(Math.max(...sd));
+    out[t] = { p: made[i] / NS, seed: best + 1, w: sw[i] / NS, l: sl[i] / NS, rec: ST[t],
+      key: weeks.map((W, wi) => {
+        const [a, b, c, d] = key[i][wi], m = W.ms.find(x => x.a === t || x.b === t);
+        if (!m || !a || !c) return null;
+        return { week: W.week, start: W.start, end: W.end, opp: m.a === t ? m.b : m.a, pWin: a / (a + c), ifWin: b / a, ifLose: d / c, swing: b / a - d / c };
+      }).filter(Boolean) };
+  });
+  return (L._po = { teams: out, P, weeks: weeks.length, last: weeks.length ? weeks[weeks.length - 1].week : L.currentWeek });
+}
+
+// ---------------------------------------------------------------- 實力排行（考慮傷兵）
+// 現在戰力：不算確定缺陣（O）和放在 IL 的人；健康戰力：假設全部回來。都用「對全聯盟每一隊的對戰勝率」
+function powerRank(L) {
+  if (L._pr) return L._pr;
+  const m = M(L), teams = Object.keys(L.rosters);
+  const now = {};
+  for (const t of teams) now[t] = catVals(L, m, L.rosters[t].filter(nm => !hurt(L, nm)));
+  const rows = teams.map(t => ({ t, now: matchWin(L, now, t), full: m.base[t].mw,
+    out: L.rosters[t].filter(nm => hurt(L, nm) && m.pl[nm]).sort((a, b) => m.pl[b].val - m.pl[a].val) }));
+  rows.sort((a, b) => b.now - a.now);
+  rows.forEach((x, i) => { x.rank = i + 1; });
+  const byFull = rows.slice().sort((a, b) => b.full - a.full);
+  byFull.forEach((x, i) => { x.fullRank = i + 1; });
+  return (L._pr = rows);
+}
+
+function renderLeague(L, T) {
+  const po = playoffSim(L), pr = powerRank(L), N = Object.keys(L.rosters).length, ST = L.standings || {};
+  const rec = t => { const s = ST[t]; return s ? `${s[0]}-${s[1]}${s[2] ? '-' + s[2] : ''}` : '—'; };
+  let poHtml = '<p class="empty">還沒有戰績資料（下次更新後就會出現）。</p>', keyHtml = '';
+  if (po) {
+    const list = Object.entries(po.teams).sort((a, b) => b[1].p - a[1].p || b[1].w / (b[1].w + b[1].l) - a[1].w / (a[1].w + a[1].l));
+    poHtml = list.map(([t, x], i) => {
+      const pc = Math.round(x.p * 100), txt = x.p > .995 ? '>99' : x.p < .005 ? '<1' : pc;
+      const col = x.p >= .8 ? 'var(--win)' : x.p >= .4 ? 'var(--cyan)' : x.p >= .1 ? 'var(--accent)' : 'var(--loss)';
+      return `${i === po.P ? `<div class="cutline"><span>季後賽門檻（前 ${po.P} 名）</span></div>` : ''}<div class="lrow${t === team ? ' me' : ''}">
+        <span class="rk">${i + 1}</span>
+        <div class="lt">${teamBtn(t)}<small>目前 ${rec(t)}・第 ${x.rec[3]} 名　預估最終 ${Math.round(x.w)}-${Math.round(x.l)}・最可能第 ${x.seed} 種子</small></div>
+        <div class="lv"><b style="color:${col}">${txt}%</b><span class="bar"><i style="width:${Math.max(2, pc)}%;background:${col}"></i></span></div>
+      </div>`;
+    }).join('');
+    const me = po.teams[team];
+    if (me) {
+      const ks = me.key.slice().sort((a, b) => b.swing - a.swing).slice(0, 4);
+      const settled = me.p > .98 || me.p < .02;
+      keyHtml = `<section class="card">${ch('你的關鍵戰', 'Key weeks')}
+        <p class="sub">${settled ? (me.p > .98 ? '你幾乎確定進季後賽了，下面這幾週影響的是種子順位以外的小差異。' : '目前進季後賽的機會很低，下面是還能翻身的關鍵週。') : '同樣是一週，有些對戰的輸贏對季後賽影響特別大：通常是對上排名接近的隊伍。'}</p>
+        ${ks.length ? ks.map(k => `<div class="lrow">
+          <span class="rk">W${k.week}</span>
+          <div class="lt">vs ${teamBtn(k.opp)}<small>${k.start ? md(k.start) + '–' + md(k.end) + '・' : '本週・'}這週贏的機率 ${Math.round(k.pWin * 100)}%</small></div>
+          <div class="lv kv"><span>贏 → <b class="pos">${Math.round(k.ifWin * 100)}%</b></span><span>輸 → <b class="neg">${Math.round(k.ifLose * 100)}%</b></span></div>
+        </div>`).join('') : '<p class="empty">沒有剩下的例行賽週次。</p>'}
+      </section>`;
+    }
+  }
+  const prHtml = pr.map(x => {
+    const s = ST[x.t], gap = s ? s[3] - x.rank : 0;
+    const tag = gap >= 3 ? '<span class="tag t-under">戰績被低估</span>' : gap <= -3 ? '<span class="tag t-over2">戰績被高估</span>' : '';
+    const hurtTxt = x.out.length ? `傷兵 ${x.out.slice(0, 3).map(esc).join('、')}${x.out.length > 3 ? ` 等 ${x.out.length} 人` : ''}` : '沒有傷兵';
+    const d = x.now - x.full;
+    return `<div class="lrow${x.t === team ? ' me' : ''}">
+      <span class="rk">${x.rank}</span>
+      <div class="lt">${teamBtn(x.t)}${tag}<small>${s ? `戰績第 ${s[3]} 名・` : ''}${Math.abs(d) >= .015 ? `傷兵都回來 ${Math.round(x.full * 100)}%（第 ${x.fullRank}）` : '傷兵都回來也差不多'}</small><small>${hurtTxt}</small></div>
+      <div class="lv"><b>${Math.round(x.now * 100)}%</b></div>
+    </div>`;
+  }).join('');
+  return `
+  <div class="grid2">
+    <section class="card">${ch('季後賽機率', 'Playoff odds', po ? `模擬到第 ${po.last} 週` : '')}
+      <p class="sub">從目前戰績出發，把本週和之後每一週的對戰照預估勝率模擬 4,000 次，看每隊最後排在前 ${L.playoffTeams || '—'} 名的比例。用的是現在的陣容。</p>
+      ${poHtml}
+    </section>
+    <div>
+      ${keyHtml}
+      <section class="card">${ch('實力排行', 'Power rankings')}
+        <p class="sub">用「對聯盟每一隊的單週對戰勝率」排名。<b style="color:var(--ink)">已經扣掉</b>確定缺陣（O）和放在 IL 的球員；「傷兵都回來」是全聯盟傷兵都歸隊時的數字。排名是互相比較的，別隊傷兵多，你的排名也會往前。和戰績差 3 名以上會標出來。</p>
+        ${prHtml}
+      </section>
+    </div>
+  </div>`;
+}
+
 // ---------------------------------------------------------------- 畫面
 function render() {
   const L = DATA.leagues[li], T = L.teams[team];
@@ -1123,7 +1315,7 @@ function render() {
   $('me').textContent = `${L.teamCount} 隊 · 先發 ${L.slots} 格 · 每週換人 ${L.weeklyAdds ?? '—'} 次 · 本週對戰 ${md(L.span[0])} ~ ${md(L.span[1])}`;
   $('views').innerHTML = VIEWS.map(([k, zh, en]) => `<button class="vt" role="tab" data-v="${k}" aria-selected="${k === view}">${zh}<small>${en}</small></button>`).join('');
   renderGames();
-  $('view').innerHTML = view === 'plan' ? renderPlan(L, T) : view === 'trade' ? renderTrade(L, T) : renderWeek(L, T);
+  $('view').innerHTML = view === 'plan' ? renderPlan(L, T) : view === 'trade' ? renderTrade(L, T) : view === 'league' ? renderLeague(L, T) : renderWeek(L, T);
   // 建議交易要試幾千種組合；算過就直接顯示，第一次才先讓畫面出來再算
   if (view === 'trade') { if (M(L).found[team]) fillFound(L); else setTimeout(() => fillFound(L), 30); }
 }

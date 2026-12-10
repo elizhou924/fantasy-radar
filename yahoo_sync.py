@@ -120,6 +120,26 @@ def future_weeks(tok, key, meta, settings, names):
         return []
 
 
+def standings(tok, key, names):
+    """目前戰績：每一類贏一次算一勝（Yahoo 的 head-to-head 類別制），只含已經打完的週次。"""
+    try:
+        r = Y.api(tok, f"league/{key}/standings")
+        out = {}
+        for x in Y.walk(r):
+            if "team" not in x or not isinstance(x["team"], list):
+                continue
+            k = flat(x["team"][0]).get("team_key")
+            ts = next((d["team_standings"] for d in Y.walk(x["team"]) if "team_standings" in d), None)
+            if k in names and isinstance(ts, dict):
+                ot = ts.get("outcome_totals") or {}
+                out[names[k]] = [int(num(ot.get("wins"))), int(num(ot.get("losses"))),
+                                 int(num(ot.get("ties"))), int(num(ts.get("rank")))]
+        return out
+    except Exception as e:      # noqa: BLE001
+        print(f"  戰績抓取失敗（季後賽機率會先不顯示）：{e}")
+        return {}
+
+
 def sync(tok, key, my_team_key):
     s = Y.api(tok, f"league/{key}/settings")
     meta = Y.merged(s, "league")
@@ -190,6 +210,8 @@ def sync(tok, key, my_team_key):
     nba_team = {n: TEAM_ABBR.get(t.upper(), t.upper()) for n, t in nba_team.items() if t}
 
     future = future_weeks(tok, key, meta, settings, names)
+    stand = standings(tok, key, names)
+    uses_po = str(settings.get("uses_playoff", "0")) == "1"
 
     cfg = {
         "_source": "yahoo",
@@ -217,6 +239,9 @@ def sync(tok, key, my_team_key):
         "player_teams": nba_team,
         "current_week": int(meta.get("current_week") or 0),
         "future_weeks": future,
+        "standings": stand,
+        "playoff_teams": int(num(settings.get("num_playoff_teams"))) if uses_po else 0,
+        "playoff_start": int(num(settings.get("playoff_start_week"))) if uses_po else 0,
     }
     path = LEAGUE_DIR / f"yahoo_{key.split('.')[-1]}.json"
     path.write_text(json.dumps(cfg, ensure_ascii=False, indent=1), encoding="utf-8")

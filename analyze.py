@@ -454,7 +454,7 @@ def main():
 
     if want_json or want_html:
         payload = {"generated": datetime.now(ZoneInfo("Asia/Taipei")).isoformat(timespec="seconds"),
-                   "leagues": leagues, "games": today_games()}
+                   "leagues": leagues, "games": today_games(), "nbaSched": nba_sched(sched, leagues)}
         if want_json:
             path = HERE / "web_data.json"
             path.write_text(json.dumps(payload, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -471,6 +471,15 @@ def main():
             # 網頁開著時會定期讀這個小檔案，發現有新版本就自動更新
             (site / "version.json").write_text(json.dumps({"generated": payload["generated"]}), encoding="utf-8")
             print(f"已輸出 {path.name} 和 site/index.html，直接用瀏覽器打開就好")
+
+
+def nba_sched(sched, leagues):
+    """每日出賽日曆用：本週開始到最後一個預估週次，每支 NBA 球隊哪幾天有比賽。"""
+    starts = [L["span"][0] for L in leagues if L.get("span")]
+    if not starts:
+        return {}
+    d0 = min(starts)
+    return {t: [d for d in days if d >= d0] for t, days in sched.by_team.items()}
 
 
 def today_games():
@@ -657,6 +666,8 @@ def league_shape(cfg, mine, teams, stats=None, idx=None):
         "teams": {name: web_shape(a) for name, a in teams.items()},
         "rosters": cfg["teams"], "freeAgents": [n for n in (cfg.get("free_agents") or []) if n in ptable],
         "pcols": P_COLS, "players": ptable, "pinfo": player_info(cfg, idx, ptable, stats),
+        "standings": cfg.get("standings") or {}, "playoffTeams": cfg.get("playoff_teams") or 0,
+        "playoffStart": cfg.get("playoff_start") or 0,
     }
 
 
