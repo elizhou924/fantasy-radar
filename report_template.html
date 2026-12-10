@@ -182,9 +182,21 @@ function choose(i, t, remember) {
   render();
 }
 
+function localStamp(iso) {
+  const d = new Date(iso);
+  if (isNaN(d)) return '更新於 ' + String(iso).replace('T', ' ').slice(0, 16);
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZoneName: 'short' }).formatToParts(d).map(x => [x.type, x.value]));
+  const label = tz === 'Asia/Taipei' ? '台灣時間' : p.timeZoneName;
+  const mins = Math.round((Date.now() - d) / 60000);
+  const ago = mins < 1 ? '剛剛' : mins < 60 ? mins + ' 分鐘前' : mins < 1440 ? Math.floor(mins / 60) + ' 小時前' : Math.floor(mins / 1440) + ' 天前';
+  return `更新於 ${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}（${label}，${ago}）`;
+}
+
 function render() {
   const L = DATA.leagues[li], T = L.teams[team], n = L.cats.length;
-  document.getElementById('stamp').textContent = '更新於 ' + (L.synced || DATA.generated).replace('T', ' ').slice(0, 16) + '（台灣時間）';
+  document.getElementById('stamp').textContent = localStamp(L.synced || DATA.generated);
   document.getElementById('tabs').innerHTML = DATA.leagues.map((x, i) =>
     `<button class="tab" role="tab" data-i="${i}" aria-selected="${i === li}">${esc(x.name)}</button>`).join('');
   const names = Object.keys(L.teams).sort((a, b) => a.localeCompare(b, 'zh-Hant'));
