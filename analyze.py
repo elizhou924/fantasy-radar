@@ -466,6 +466,8 @@ def main():
             site = HERE / "site"
             site.mkdir(exist_ok=True)
             (site / "index.html").write_text(html, encoding="utf-8")
+            # 網頁開著時會定期讀這個小檔案，發現有新版本就自動更新
+            (site / "version.json").write_text(json.dumps({"generated": payload["generated"]}), encoding="utf-8")
             print(f"已輸出 {path.name} 和 site/index.html，直接用瀏覽器打開就好")
 
 

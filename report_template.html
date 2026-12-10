@@ -120,6 +120,12 @@ footer{font-size:12px;color:var(--muted)}
 .mrow .mid .wtl{margin-top:4px}
 @media (max-width:560px){.mrow{grid-template-columns:minmax(0,1fr) 72px minmax(0,1fr)}}
 nav.views{border-bottom:0;gap:6px}
+.toast{position:fixed;left:50%;bottom:max(16px,env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:10;
+  display:flex;align-items:center;gap:12px;background:var(--ink);color:var(--surface);border-radius:999px;
+  padding:9px 10px 9px 18px;font-size:13.5px;box-shadow:0 6px 24px rgba(0,0,0,.18);max-width:calc(100vw - 24px)}
+.toast button{appearance:none;border:0;font:inherit;font-weight:700;background:var(--accent);color:#fff;
+  border-radius:999px;padding:6px 14px;cursor:pointer;white-space:nowrap}
+.toast[hidden]{display:none}
 .vtab{appearance:none;font:inherit;font-size:14px;font-weight:700;color:var(--muted);background:var(--surface);
   border:1px solid var(--line);border-radius:999px;padding:6px 16px;cursor:pointer;white-space:nowrap}
 .vtab[aria-selected="true"]{background:var(--ink);color:var(--surface);border-color:var(--ink)}
@@ -170,6 +176,7 @@ ol.steps{list-style:none;margin:0;padding:0}
   </div>
   <nav class="views" id="views" role="tablist" aria-label="功能"></nav>
   <main id="view" style="display:grid;gap:18px"></main>
+  <div class="toast" id="toast" role="status" hidden><span>有新資料了</span><button id="reload">立即更新</button></div>
   <footer>每場預估 = 上季與本季逐場數據依場數加權，再乘上出賽率；本週傷兵（Out、IL）不計入。本週勝率用剩餘賽程逐日排先發計算；交易和長期補強看整季，用「對聯盟每一隊平均每週能贏幾個類別」衡量。網址可以存成書籤，下次直接打開你的隊伍。</footer>
 </div>
 <script>
@@ -755,6 +762,39 @@ document.addEventListener('change', e => {
 window.addEventListener('hashchange', () => { readHash(); choose(li, team); });
 readHash();
 choose(li, team);
+
+// ---------------------------------------------------------------- 自動更新
+// 網頁本身不會變，所以定期讀 version.json（很小）看有沒有新版本。
+// 網址加上時間參數，避開瀏覽器和 GitHub Pages 的快取。
+let newer = null;
+function reloadFresh() {
+  try { sessionStorage.setItem('radar.scroll', String(window.scrollY)); } catch (e) {}
+  location.replace(location.pathname + '?d=' + encodeURIComponent(newer || Date.now()) + location.hash);
+}
+async function checkVersion(auto) {
+  if (location.protocol === 'file:') return;
+  try {
+    const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' });
+    if (!r.ok) return;
+    const v = (await r.json()).generated;
+    if (!v || v === DATA.generated || new Date(v) <= new Date(DATA.generated)) return;
+    // 已經為這個版本重新載入過一次還是舊的（網頁還沒部署完），就等下一輪，不要一直重整
+    if (new URLSearchParams(location.search).get('d') === v) return;
+    newer = v;
+    // 剛打開、或從別的分頁切回來：直接換成新的；正在看的時候只提示，不打斷
+    if (auto) reloadFresh();
+    else document.getElementById('toast').hidden = false;
+  } catch (e) {}
+}
+document.getElementById('reload').addEventListener('click', reloadFresh);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkVersion(true); });
+setInterval(() => { if (!document.hidden) checkVersion(false); }, 2 * 60 * 1000);
+setInterval(() => { document.getElementById('stamp').textContent = localStamp(DATA.leagues[li].synced || DATA.generated); }, 60 * 1000);
+checkVersion(true);
+try {
+  const y = sessionStorage.getItem('radar.scroll');
+  if (y) { sessionStorage.removeItem('radar.scroll'); window.scrollTo({ top: +y }); }
+} catch (e) {}
 </script>
 </body>
 </html>
