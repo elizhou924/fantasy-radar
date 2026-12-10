@@ -109,6 +109,15 @@ h3{font-size:13px;font-weight:700;margin:14px 0 8px;color:var(--muted);display:f
 .side.opp{text-align:right}
 .side.opp .linkbtn{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block;font-size:17px;font-weight:800;text-align:right;width:100%}
 .proj{text-align:center}
+.wkpick{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.wkpick .lbl{font-size:10.5px;letter-spacing:.1em;font-weight:700;color:var(--muted)}
+.wkrow{display:flex;align-items:center;gap:6px;flex:1;min-width:0}
+.wkrow select{flex:1;min-width:0;width:100%;background:var(--surface);border:1px solid var(--line-2);border-radius:8px;padding:8px 10px;font-weight:700;font-size:14px;height:36px}
+.wkbtn{flex:none;width:36px;height:36px;border-radius:8px;border:1px solid var(--line-2);background:var(--surface);color:var(--ink);font-size:18px;line-height:1;cursor:pointer}
+.wkbtn:hover:not(:disabled){border-color:var(--accent);color:var(--accent)}
+.wkbtn:disabled{opacity:.35;cursor:default}
+.notes{margin:0;padding-left:18px;display:grid;gap:6px;font-size:13px;color:var(--muted);line-height:1.6}
+.notes b{color:var(--ink)}
 .proj .sub{display:block;margin-top:3px;font-size:11.5px;color:var(--dim);font-family:var(--mono);letter-spacing:0}
 .proj .big{font-size:34px;font-weight:700;line-height:1}
 .proj .dash{color:var(--dim);margin:0 6px;font-size:26px}
@@ -294,6 +303,8 @@ footer .keys{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center}
   .mrow .linkbtn{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere;font-size:13px;line-height:1.35}
   .mrow .t.b .linkbtn{text-align:right;width:100%}
   .kpi b{font-size:18px}
+  .wkpick .lbl{flex-basis:100%}
+  .wkrow{flex-basis:100%}
   .hero .teams{grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-areas:"proj proj" "me opp";row-gap:10px}
   .hero .teams .proj{grid-area:proj}
   .hero .teams .me{grid-area:me}
@@ -550,7 +561,7 @@ const store = {
 };
 const VIEWS = [['week', '本週對戰', 'Matchup'], ['plan', '換人規劃', 'Moves'], ['trade', '交易', 'Trade']];
 const CY = '#38BDF8', OR = '#F97316';
-let li = 0, team = null, view = 'week', ltSel = null, gamesOpen = false;
+let li = 0, team = null, view = 'week', ltSel = null, gamesOpen = false, wk = 0;  // wk：0＝本週，其他＝之後的第幾週
 
 function fmt(L, cat, v) { return L.kinds[cat] === 'ratio' ? pct(v) : Math.round(v); }
 function weekday(day) { return WD[(new Date(day + 'T00:00:00').getDay() + 6) % 7]; }
@@ -685,9 +696,13 @@ function readHash() {
   const i = DATA.leagues.findIndex(L => L.name === h.get('l'));
   if (i >= 0) { li = i; const t = h.get('t'); if (t && DATA.leagues[i].teams[t]) team = t; }
   if (VIEWS.some(v => v[0] === h.get('v'))) view = h.get('v');
+  wk = +(h.get('w') || 0) || 0;
+  if (wk && !(DATA.leagues[li].futureWeeks || []).some(w => w.week === wk)) wk = 0;
 }
 function writeHash() {
-  history.replaceState(null, '', '#' + new URLSearchParams({ l: DATA.leagues[li].name, t: team, v: view }).toString());
+  const q = { l: DATA.leagues[li].name, t: team, v: view };
+  if (wk && view === 'week') q.w = wk;
+  history.replaceState(null, '', '#' + new URLSearchParams(q).toString());
 }
 // 只有從選單選的隊伍才記住；點隊名偷看對手不會改掉「我的隊伍」
 function choose(i, t, remember) {
@@ -697,6 +712,7 @@ function choose(i, t, remember) {
   if (!L.teams[team]) team = L.owner in L.teams ? L.owner : Object.keys(L.teams)[0];
   if (remember) store.set('radar.team.' + L.name, team);
   if (team !== before) ltSel = null;
+  if (wk && !(L.futureWeeks || []).some(w => w.week === wk)) wk = 0;
   writeHash();
   render();
 }
@@ -751,7 +767,102 @@ function renderGames() {
 }
 
 // ---------------------------------------------------------------- 本週對戰
+// ---------------------------------------------------------------- 選週
+// 把某一週的對戰轉成「從 team 這一隊看」的樣子
+function futureFor(L, W, t) {
+  const m = W.matchups.find(x => x.a === t || x.b === t);
+  if (!m) return null;
+  const flip = m.b === t, n = L.cats.length;
+  return {
+    opp: flip ? m.a : m.b,
+    ps: flip ? m.pA.map(p => 1 - p) : m.pA,
+    exp: flip ? n - m.expA : m.expA,
+    wtl: flip ? [m.wtlA[2], m.wtlA[1], m.wtlA[0]] : m.wtlA,
+    mine: flip ? m.b_val : m.a_val, theirs: flip ? m.a_val : m.b_val,
+    gMine: flip ? m.gamesB : m.gamesA, gTheirs: flip ? m.gamesA : m.gamesB,
+  };
+}
+function weekPicker(L, T) {
+  const FW = L.futureWeeks || [];
+  if (!FW.length) return '';
+  const n = L.cats.length, cw = L.currentWeek;
+  const opts = [`<option value="0"${wk ? '' : ' selected'}>本週${cw ? ' 第 ' + cw + ' 週' : ''} · ${md(L.span[0])}–${md(L.span[1])} · vs ${esc(T.opponent)} · ${scoreTxt(T.matchup.map(x => x.p), n)}</option>`]
+    .concat(FW.map(W => {
+      const f = futureFor(L, W, team);
+      return `<option value="${W.week}"${wk === W.week ? ' selected' : ''}>第 ${W.week} 週 · ${md(W.start)}–${md(W.end)}${f ? ` · vs ${esc(f.opp)} · ${scoreTxt(f.ps, n)}` : ' · 輪空'}</option>`;
+    }));
+  const ids = [0].concat(FW.map(W => W.week)), at = ids.indexOf(wk);
+  return `<div class="wkpick">
+    <span class="lbl">WEEK 選擇週次</span>
+    <div class="wkrow">
+      <button class="wkbtn" data-wk="${ids[at - 1] ?? ''}" ${at <= 0 ? 'disabled' : ''} aria-label="上一週">‹</button>
+      <select id="wksel" aria-label="選擇週次">${opts.join('')}</select>
+      <button class="wkbtn" data-wk="${ids[at + 1] ?? ''}" ${at >= ids.length - 1 ? 'disabled' : ''} aria-label="下一週">›</button>
+    </div>
+  </div>`;
+}
+function renderFuture(L, T, W) {
+  const n = L.cats.length, f = futureFor(L, W, team);
+  if (!f) return weekPicker(L, T) + `<section class="card"><p class="empty">第 ${W.week} 週這一隊沒有對戰（輪空）。</p></section>`;
+  const M = L.cats.map((c, i) => ({ cat: c, p: f.ps[i], mine: f.mine[i], theirs: f.theirs[i] }));
+  const ahead = M.filter(x => x.p >= .6), close = M.filter(x => x.p > .4 && x.p < .6), behind = M.filter(x => x.p <= .4);
+  const LK = likely(f.ps);
+  const tie = n % 2 === 0 ? `<span><i style="background:var(--dim)"></i>平手 ${Math.round(f.wtl[1] * 100)}%</span>` : '';
+  const rows = M.map(x => {
+    const [lab, cls] = state(x.p);
+    return `<tr><td class="cat">${x.cat}</td><td class="num"><b>${fmt(L, x.cat, x.mine)}</b></td><td class="num">${fmt(L, x.cat, x.theirs)}</td>
+      <td><span class="heat" style="background:${heatBg(x.p)}">${Math.round(x.p * 100)}%</span></td>
+      <td class="hide-m"><span class="chip ${cls}">${lab}</span></td></tr>`;
+  }).join('');
+  const overview = W.matchups.map(m => {
+    const sel = (m.a === team || m.b === team) ? ' sel' : '';
+    return `<div class="mrow${sel}"><span class="t">${teamBtn(m.a)}</span><span class="mid"><b title="期望 ${m.expA.toFixed(1)}–${(n - m.expA).toFixed(1)}">${scoreTxt(m.pA, n)}</b>${wtlBar(m.wtlA)}</span><span class="t b">${teamBtn(m.b)}</span></div>`;
+  }).join('');
+  const diff = f.gMine - f.gTheirs;
+  return weekPicker(L, T) + `
+  <section class="card hero">
+    <div class="teams">
+      <div class="side me"><span class="lbl">YOU 你的隊伍</span><b>${esc(T.myTeam)}</b></div>
+      <div class="proj"><span class="num big">${LK[0]}</span><span class="dash">–</span><span class="num big">${n - LK[0]}</span><span class="lbl">最可能比分 PROJ</span><span class="sub">期望 ${f.exp.toFixed(1)} 類 · 這個比分機率 ${Math.round(LK[1] * 100)}%</span></div>
+      <div class="side opp"><span class="lbl">OPP 第 ${W.week} 週對手</span>${teamBtn(f.opp)}</div>
+    </div>
+    ${wtlBar(f.wtl)}
+    <div class="legend"><span><i style="background:var(--win)"></i>贏下過半 ${Math.round(f.wtl[0] * 100)}%</span>${tie}<span><i style="background:var(--loss)"></i>輸掉過半 ${Math.round(f.wtl[2] * 100)}%</span></div>
+    <div class="kpis">
+      <div class="kpi"><span>領先 / 拉鋸 / 落後</span><b>${ahead.length} / ${close.length} / ${behind.length}</b><i>類別數</i></div>
+      <div class="kpi"><span>對戰期間</span><b>${md(W.start)}–${md(W.end)}</b><i>第 ${W.week} 週</i></div>
+      <div class="kpi"><span>預估先發場次</span><b>${f.gMine} / ${f.gTheirs}</b><i>你 / 對手${diff ? `・你${diff > 0 ? '多' : '少'} ${Math.abs(diff)} 場` : '・一樣多'}</i></div>
+      <div class="kpi"><span>預估依據</span><b style="font-size:14px">現在的陣容</b><i>之後撿人、交易會改變結果</i></div>
+    </div>
+  </section>
+  <div class="grid-r">
+    <section class="card">${ch('類別雷達', 'Category radar')}
+      ${radarBlock(L.cats, [{ v: f.ps, color: CY, name: T.myTeam }, { v: f.ps.map(p => 1 - p), color: OR, name: f.opp }],
+        `第 ${W.week} 週各類別勝率雷達圖`, '每個類別誰比較可能贏：越靠外圈越有利，兩色交疊處是拉鋸的類別')}
+    </section>
+    <section class="card">${ch(`第 ${W.week} 週對戰`, 'Matchup', '整週都是預估')}
+      <table class="tbl"><thead><tr><th>類別</th><th>我 預估</th><th>對手 預估</th><th>勝率</th><th class="hide-m"></th></tr></thead><tbody>${rows}</tbody></table>
+      <div class="chips" style="margin-top:10px;align-items:center">${close.length ? `<span class="muted" style="font-size:12px;margin-right:4px">拉鋸類別</span>${close.map(x => `<span class="chip c-cy">${x.cat}</span>`).join('')}` : '<span class="muted" style="font-size:12px">沒有拉鋸的類別</span>'}</div>
+    </section>
+  </div>
+  <div class="grid2">
+    <section class="card">${ch('怎麼算的', 'How it works')}
+      <ul class="notes">
+        <li>用<b>兩隊現在的陣容</b>，加上第 ${W.week} 週每位球員有幾場 NBA 比賽，每天排最強的人先發，算出整週累計。</li>
+        <li>球員的場均預估和本週一樣：上季＋本季逐場數據，本季最近兩週加重，再乘上出賽率。</li>
+        <li>${W.week === (L.futureWeeks[0] || {}).week ? '這是下一週：確定缺陣（O）和放在 IL 的人<b>不算</b>。' : '比較後面的週次假設傷兵會回來，只用出賽率打折。'}</li>
+        <li>只算到例行賽最後一週；季後賽對手要打完才知道。週次越遠，陣容變動越多，參考價值越低。</li>
+      </ul>
+    </section>
+    <section class="card">${ch(`第 ${W.week} 週全聯盟`, 'League scoreboard', '點隊名看那一隊')}
+      <div class="legend" style="margin:0 0 6px"><span><i style="background:var(--win)"></i>左隊贏過半</span><span><i style="background:var(--dim)"></i>平手</span><span><i style="background:var(--loss)"></i>右隊贏過半</span></div>
+      ${overview}
+    </section>
+  </div>`;
+}
+
 function renderWeek(L, T) {
+  if (wk) { const W = (L.futureWeeks || []).find(w => w.week === wk); if (W) return renderFuture(L, T, W); }
   const n = L.cats.length;
   const ahead = T.matchup.filter(x => x.p >= .6), close = T.matchup.filter(x => x.p > .4 && x.p < .6), behind = T.matchup.filter(x => x.p <= .4);
   const rows = T.matchup.map(x => {
@@ -774,7 +885,7 @@ function renderWeek(L, T) {
     return `<div class="mrow${sel}"><span class="t">${teamBtn(m.a)}</span><span class="mid">${mid}</span><span class="t b">${teamBtn(m.b)}</span></div>`;
   }).join('');
 
-  return `
+  return weekPicker(L, T) + `
   <section class="card hero">
     <div class="teams">
       <div class="side me"><span class="lbl">YOU 你的隊伍</span><b>${esc(T.myTeam)}</b></div>
@@ -1021,6 +1132,8 @@ document.addEventListener('click', e => {
   const vt = t.closest('.vt');
   if (vt) { view = vt.dataset.v; writeHash(); render(); return; }
   if (t.closest('#gmore')) { gamesOpen = !gamesOpen; renderGames(); return; }
+  const wb = t.closest('.wkbtn');
+  if (wb && wb.dataset.wk !== '') { wk = +wb.dataset.wk; writeHash(); keepScroll(render); return; }
   const lt = t.closest('[data-lt]');
   if (lt) { ltSel = lt.dataset.lt; keepScroll(render); return; }
   const pt = t.closest('[data-partner]');
@@ -1044,6 +1157,7 @@ document.addEventListener('keydown', e => {
 $('team').addEventListener('change', e => choose(li, e.target.value, true));
 document.addEventListener('change', e => {
   const L = DATA.leagues[li];
+  if (e.target.id === 'wksel') { wk = +e.target.value; writeHash(); keepScroll(render); return; }
   if (e.target.id === 'partner') { trade.partner = e.target.value; trade.get = []; keepScroll(render); }
   else if (e.target.dataset && e.target.dataset.side) {
     const arr = trade[e.target.dataset.side], v = e.target.value;

@@ -449,6 +449,8 @@ def main():
         a = analyze(cfg, stats, idx, sched, logs_by_day)
         report(a)
         leagues.append(league_shape(cfg, a, every_team(cfg, stats, idx, sched, logs_by_day), stats, idx))
+        leagues[-1]["currentWeek"] = cfg.get("current_week")
+        leagues[-1]["futureWeeks"] = future_weeks(cfg, stats, idx, sched)
 
     if want_json or want_html:
         payload = {"generated": datetime.now(ZoneInfo("Asia/Taipei")).isoformat(timespec="seconds"),
@@ -486,6 +488,49 @@ def today_games():
     except Exception as e:      # noqa: BLE001
         print(f"今日賽事抓取失敗（不影響分析）：{e}")
         return {"today": E.today_et().isoformat(), "day": E.today_et().isoformat(), "list": []}
+
+
+def future_weeks(cfg, stats, idx, sched):
+    """之後每一週的對戰預估：用現在的陣容 + 那一週的 NBA 賽程，整週都是預估（沒有已打完的部分）。
+
+    傷兵：下一週先不算確定缺陣（O）和放在 IL 的人；再之後的週次假設他們會回來，
+    只用出賽率打折。陣容之後的異動（撿人、交易）當然算不到。
+    """
+    weeks = cfg.get("future_weeks") or []
+    if not weeks:
+        return []
+    cats, slots = cfg["categories"], cfg["roster_slots"]
+    rosters, _ = resolve_rosters(cfg, idx)
+    out_ids = {idx.find(n)[0]["id"] for n in cfg.get("unavailable", []) if idx.find(n)[0]}
+    out = []
+    for i, w in enumerate(weeks):
+        d0, d1 = date.fromisoformat(w["start"]), date.fromisoformat(w["end"])
+        days = [(d0 + timedelta(days=k)).isoformat() for k in range((d1 - d0).days + 1)]
+        cache = {}
+
+        def proj(team):
+            if team not in cache:
+                ids = [p for p in rosters.get(team, []) if not (i == 0 and p in out_ids)]
+                m, v, detail = E.project(ids, stats, sched, cats, slots, days)
+                cache[team] = (m, v, sum(d["started"] for d in detail))
+            return cache[team]
+
+        ms = []
+        for m in w["matchups"]:
+            if m["a"] not in rosters or m["b"] not in rosters:
+                continue
+            pa, pb = proj(m["a"]), proj(m["b"])
+            base = evaluate(cats, {}, (pa[0], pa[1]), {}, (pb[0], pb[1]))
+            ps = [x["p"] for x in base]
+            ms.append({"a": m["a"], "b": m["b"],
+                       "pA": [round(x, 4) for x in ps],
+                       "expA": round(sum(ps), 3),
+                       "wtlA": [round(x, 4) for x in E.outcome_probs(ps)],
+                       "a_val": [round(x["mine"][0], 4) for x in base],
+                       "b_val": [round(x["theirs"][0], 4) for x in base],
+                       "gamesA": pa[2], "gamesB": pb[2]})
+        out.append({"week": w["week"], "start": w["start"], "end": w["end"], "matchups": ms})
+    return out
 
 
 def every_team(cfg, stats, idx, sched, logs_by_day):

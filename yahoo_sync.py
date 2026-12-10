@@ -93,6 +93,33 @@ def num(v):
         return 0.0          # Yahoo 沒有數據時給 "-" 或空字串
 
 
+def future_weeks(tok, key, meta, settings, names):
+    """之後每一週（只到例行賽最後一週；季後賽對手要打完才知道）的對戰組合和日期。"""
+    try:
+        cur = int(meta.get("current_week") or 0)
+        last = int(meta.get("end_week") or 0)
+        if str(settings.get("uses_playoff", "0")) == "1" and settings.get("playoff_start_week"):
+            last = int(settings["playoff_start_week"]) - 1
+        out = []
+        for wk in range(cur + 1, last + 1):
+            sb = Y.api(tok, f"league/{key}/scoreboard;week={wk}")
+            ms, start, end = [], None, None
+            for x in Y.walk(sb):
+                if "matchup" in x and isinstance(x["matchup"], dict):
+                    m = x["matchup"]
+                    start, end = m.get("week_start"), m.get("week_end")
+                    sides = [t["team"] for t in Y.walk(m) if "team" in t and isinstance(t["team"], list)]
+                    keys = [flat(t[0]).get("team_key") for t in sides]
+                    if len(sides) == 2 and all(k in names for k in keys):
+                        ms.append({"a": names[keys[0]], "b": names[keys[1]]})
+            if ms and start and end:
+                out.append({"week": wk, "start": start, "end": end, "matchups": ms})
+        return out
+    except Exception as e:      # noqa: BLE001
+        print(f"  之後幾週的對戰抓取失敗（不影響本週分析）：{e}")
+        return []
+
+
 def sync(tok, key, my_team_key):
     s = Y.api(tok, f"league/{key}/settings")
     meta = Y.merged(s, "league")
@@ -162,6 +189,8 @@ def sync(tok, key, my_team_key):
     # 球員目前在哪一隊以 Yahoo 為準：被交易後還沒上場的人，NBA 數據裡還是舊球隊
     nba_team = {n: TEAM_ABBR.get(t.upper(), t.upper()) for n, t in nba_team.items() if t}
 
+    future = future_weeks(tok, key, meta, settings, names)
+
     cfg = {
         "_source": "yahoo",
         "_synced": datetime.now(ZoneInfo("Asia/Taipei")).isoformat(timespec="seconds"),
@@ -186,6 +215,8 @@ def sync(tok, key, my_team_key):
         "adds_used": adds_used,
         "player_info": pinfo,
         "player_teams": nba_team,
+        "current_week": int(meta.get("current_week") or 0),
+        "future_weeks": future,
     }
     path = LEAGUE_DIR / f"yahoo_{key.split('.')[-1]}.json"
     path.write_text(json.dumps(cfg, ensure_ascii=False, indent=1), encoding="utf-8")
