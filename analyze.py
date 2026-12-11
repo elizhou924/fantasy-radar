@@ -309,7 +309,7 @@ def stream_plan(me, recs, adds_left, stats, sched, cats, slots, rest, my_done, o
         best = None
         drops = keep_out + [a for a in added if a not in [x[2] for x in actions]]
         live = {p for p in me}
-        for d, a, x in sorted(actions):
+        for d, a, x in sorted(actions, key=lambda t: t[0]):   # 只照日期排；球員 id 有數字也有字串，不能拿來比
             live.discard(x)
             live.add(a)
         for fid in pool:

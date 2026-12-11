@@ -113,11 +113,21 @@ def api(tok, path):
     sep = "&" if "?" in path else "?"
     req = urllib.request.Request(API + path + sep + "format=json",
                                  headers={"Authorization": f"Bearer {tok['access_token']}"})
-    try:
-        with urllib.request.urlopen(req, timeout=30) as r:
-            return json.load(r)
-    except urllib.error.HTTPError as e:
-        sys.exit(f"讀取 {path} 失敗（HTTP {e.code}）：{e.read().decode(errors='replace')[:500]}")
+    # Yahoo 偶爾回 500 / 逾時：等一下重試，連續 3 次都失敗才放棄
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(req, timeout=30) as r:
+                return json.load(r)
+        except urllib.error.HTTPError as e:
+            if e.code >= 500 and attempt < 2:
+                time.sleep(3 * (attempt + 1))
+                continue
+            sys.exit(f"讀取 {path} 失敗（HTTP {e.code}）：{e.read().decode(errors='replace')[:500]}")
+        except (urllib.error.URLError, TimeoutError) as e:
+            if attempt < 2:
+                time.sleep(3 * (attempt + 1))
+                continue
+            sys.exit(f"讀取 {path} 失敗（連線問題）：{e}")
 
 
 def walk(node):
